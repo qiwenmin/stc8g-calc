@@ -313,15 +313,6 @@ static void fn_fn(void) {
     if (fn_page >= FN_PAGE_COUNT) {
         fn_page = 0;
     }
-
-    // 等待按键松开，如果等待过程中发现ON按钮按下，则关机。
-    uint32_t key;
-    while ((key = io_key()) != 0) {
-        if (key & (1L << 3)) {
-            power_off = true;
-            io_display_on(false);
-        }
-    }
 }
 
 static void fn_sqrt(void) {
@@ -342,7 +333,18 @@ static void fn_ee(void) {
     shift_stack();
 }
 
+static unsigned int last_press_time = 0;
+
 static void fn_bs(void) {
+    while (io_key()) {
+        if (io_millis() - last_press_time > 1000) {
+            display_str("0FF");
+            io_display_update();
+            power_off = true;
+            return;
+        }
+    }
+
     if (input_len > 0) {
         uint8_t i = input_len - 1;
         if (input_buf[i] & 0x80) {
@@ -382,8 +384,6 @@ static void wait_key_release(void) {
     while (io_key()) ; // 等待按键释放
     delay_50ms();
 }
-
-static unsigned int last_press_time = 0;
 
 // 主函数
 void main(void) {

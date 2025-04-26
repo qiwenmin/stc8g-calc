@@ -71,7 +71,8 @@ static uint8_t pick_digit(unsigned int a, unsigned int b) {
     return '0' + ((a / b) % 10);
 }
 
-static void display_value(float val) {
+static void display_value(float val, bool full_precision) {
+    // 显示浮点数val到屏幕。如果full_precision为true，则显示完整精度；否则只显示4位有效数字。
     // 将val转成工程计数法的形式：
     //  - 最前面是符号位，如果val为正数，符号位为空格字符；如果val为负数，符号位为负号字符'-'。
     //  - 然后显示4位有效数字，小数点前面可以有1位、2位或3位数字（保证指数必须是3的倍数）。
@@ -97,7 +98,7 @@ static void display_value(float val) {
         io_display_put_char(2, '0');
         io_display_put_char(3, '0');
         io_display_put_char(4, '0');
-        io_display_put_char(5, ' ');
+        io_display_put_char(5, full_precision ? '0' : ' ');
         io_display_put_char(6, '0');
         io_display_put_char(7, '0');
         io_display_update();
@@ -120,27 +121,37 @@ static void display_value(float val) {
     // float scaled = val / powf(10, exp);
     float scaled = scale10f(val, exp);
 
-    // 将 scaled 转成整数来获取有效数字（4位）
-    // 如 scaled = 1.2345 -> 1234，保留3位小数
-    unsigned int fixed = (unsigned int)(scaled * 1000 + 0.5f);  // 四舍五入
+    if (full_precision) {
+        for (int i = 1; i < 8; i++) {
+            io_display_put_char(i, '0' + (int)(scaled));
+            scaled -= (int)(scaled);
+            scaled *= 10;
+        }
+    } else {
+        // 将 scaled 转成整数来获取有效数字（4位）
+        // 如 scaled = 1.2345 -> 1234，保留3位小数
+        unsigned int fixed = (unsigned int)(scaled * 1000 + 0.5f);  // 四舍五入
 
-    // 显示有效数字
-    io_display_put_char(1, pick_digit(fixed, 1000));
-    io_display_put_char(2, pick_digit(fixed, 100));
-    io_display_put_char(3, pick_digit(fixed, 10));
-    io_display_put_char(4, pick_digit(fixed, 1));
+        // 显示有效数字
+        io_display_put_char(1, pick_digit(fixed, 1000));
+        io_display_put_char(2, pick_digit(fixed, 100));
+        io_display_put_char(3, pick_digit(fixed, 10));
+        io_display_put_char(4, pick_digit(fixed, 1));
+    }
 
     // 放小数点
     io_display_put_dot(1 + (exp - eng_exp), true);
 
-    // 显示指数部分
-    if (eng_exp < 0) {
-        io_display_put_char(5, '-');
-        eng_exp = -eng_exp;
-    }
+    if (!full_precision) {
+        // 显示指数部分
+        if (eng_exp < 0) {
+            io_display_put_char(5, '-');
+            eng_exp = -eng_exp;
+        }
 
-    io_display_put_char(6, pick_digit(eng_exp, 10));
-    io_display_put_char(7, pick_digit(eng_exp, 1));
+        io_display_put_char(6, pick_digit(eng_exp, 10));
+        io_display_put_char(7, pick_digit(eng_exp, 1));
+    }
 
     io_display_update();
 }
@@ -307,8 +318,23 @@ static void fn_digit(void) {
 
 static uint8_t fn_page = 0;
 static bool power_off = false;
+static unsigned int last_press_time = 0;
+
+#define LONG_PRESS_DELAY 800
+
+static void wait_key_release(void) {
+    while (io_key()) ; // 等待按键释放
+    delay_50ms();
+}
 
 static void fn_fn(void) {
+    while (io_key()) {
+        if (io_millis() - last_press_time > LONG_PRESS_DELAY) {
+            display_value(x, true);
+            wait_key_release();
+            return;
+        }
+    }
     fn_page = (fn_page + 1);
     if (fn_page >= FN_PAGE_COUNT) {
         fn_page = 0;
@@ -333,11 +359,9 @@ static void fn_ee(void) {
     shift_stack();
 }
 
-static unsigned int last_press_time = 0;
-
 static void fn_bs(void) {
     while (io_key()) {
-        if (io_millis() - last_press_time > 1000) {
+        if (io_millis() - last_press_time > LONG_PRESS_DELAY) {
             display_str("0FF");
             io_display_update();
             power_off = true;
@@ -380,11 +404,6 @@ static uint8_t get_fn_id(uint8_t key_id) {
     return fn_page * FN_PAGE_SIZE + key_id;
 }
 
-static void wait_key_release(void) {
-    while (io_key()) ; // 等待按键释放
-    delay_50ms();
-}
-
 // 主函数
 void main(void) {
     uart_init();
@@ -411,7 +430,7 @@ void main(void) {
 
     power_off = false;
 
-    display_value(x);
+    display_value(x, false);
 
     wait_key_release();
     last_press_time = io_millis();
@@ -441,7 +460,7 @@ void main(void) {
                 io_display_on(false);
                 delay_50ms();
 
-                display_value(x);
+                display_value(x, false);
                 io_display_on(true);
 
                 print_float_to_uart(x);

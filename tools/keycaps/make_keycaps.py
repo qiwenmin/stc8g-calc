@@ -56,9 +56,9 @@ KEYS = [
 KEY = 9 * mm
 GAP = 3 * mm
 MARGIN = 15 * mm
-MAIN_SIZE = 5.0 * mm
-SUB_SIZE = 2.1 * mm
-PAD = 0.8 * mm
+MAIN_SIZE = 3.8 * mm     # F0 主功能（中间）
+SUB_SIZE = 1.9 * mm      # F1 / F2 功能（下 / 上）
+PAD = 0.7 * mm
 
 
 
@@ -87,12 +87,9 @@ SUP_SCALE = 0.62
 SUP_DY = 0.42      # 上标基线抬高（em）
 
 
-def _draw_rich(c, text, font, size, x, baseline, color_gray=False):
+def _draw_rich(c, text, font, size, x, baseline, color=(0, 0, 0)):
     """绘制含上标的文本，返回总宽度。"""
-    if color_gray:
-        c.setFillColorRGB(0.30, 0.30, 0.30)
-    else:
-        c.setFillColorRGB(0, 0, 0)
+    c.setFillColorRGB(*color)
     cx_ = x
     for seg, sup in _rich_tokens(text):
         sz = size * SUP_SCALE if sup else size
@@ -110,7 +107,7 @@ def _rich_width(text, font, size):
     return w
 
 
-def draw_sqrt_bar(c, text, font, size, left, baseline):
+def draw_sqrt_bar(c, text, font, size, left, baseline, stroke_color=(0, 0, 0)):
     """在 √ 之后的内容上方画横线，与根号钩顶齐平。left 为 text 左边缘 x。"""
     if '√' not in text:
         return
@@ -131,21 +128,18 @@ def draw_sqrt_bar(c, text, font, size, left, baseline):
     x0_ = left + w_before - size * 0.17
     x1_ = left + w_before + w_rest + size * 0.03
     c.setLineWidth(size * 0.085)
-    c.setStrokeGray(0.30 if size < MAIN_SIZE * 0.5 else 0)
+    c.setStrokeColorRGB(*stroke_color)
     c.line(x0_, line_y, x1_, line_y)
 
 
-# 统一的小字字号：以最宽的 (fn1, fn2) 并排组合为准，所有键共用同一字号
+# 统一的小字字号：以最宽的单个 Fn 功能为准（F1/F2 各占一行）
 def _unified_sub_size():
-    avail = KEY - 2 * PAD - 0.6 * mm          # 两段之间留 0.6 mm
-    worst = 0.0
-    for _, _, a, b in KEYS:
-        if a and b:
-            worst = max(worst, _rich_width(a, "DVB", SUB_SIZE)
-                               + _rich_width(b, "DVB", SUB_SIZE))
+    avail = KEY - 2 * PAD
+    worst = max(_rich_width(t, "DVB", SUB_SIZE) for _, _, a, b in KEYS for t in (a, b) if t)
     return SUB_SIZE * min(1.0, avail / worst) if worst > avail else SUB_SIZE
 
 SUB_SIZE_UNIFIED = _unified_sub_size()
+
 
 def draw_key(c, x, y, main, scale, fn1, fn2):
     c.setLineWidth(0.25)
@@ -153,32 +147,41 @@ def draw_key(c, x, y, main, scale, fn1, fn2):
     c.rect(x, y, KEY, KEY, stroke=1, fill=0)
 
     # Fn 键反色：黑底白字
-    if main == "Fn":
+    invert = (main == "Fn")
+    if invert:
         c.setFillColorRGB(0, 0, 0)
         c.rect(x, y, KEY, KEY, stroke=0, fill=1)
-        c.setFillColorRGB(1, 1, 1)
-    # 主功能：所有键同一基线（Fn 也不例外），略上移给小字留空间
-    cy = y + KEY / 2 - MAIN_SIZE * 0.36 + 0.9 * mm
-    size = MAIN_SIZE * scale
-    cx = x + KEY / 2
-    w = _rich_width(main, "DVB", size)
-    if main == "Fn":
-        # 手动绘制（已设白色）
-        c.setFont("DVB", size)
-        c.drawCentredString(cx, cy, main)
-    else:
-        _draw_rich(c, main, "DVB", size, cx - w / 2, cy)
-    draw_sqrt_bar(c, main, "DVB", size, cx - w / 2, cy)
 
-    # Fn 页小字（深灰），全部键统一字号：取所有左右并排组合中最宽者所需的字号
-    c.setFillColorRGB(0.30, 0.30, 0.30)
-    if fn1:
-        _draw_rich(c, fn1, "DVB", SUB_SIZE_UNIFIED, x + PAD, y + PAD, color_gray=True)
-        draw_sqrt_bar(c, fn1, "DVB", SUB_SIZE_UNIFIED, x + PAD, y + PAD)
+    cx = x + KEY / 2
+    size = MAIN_SIZE * scale
+    sub = SUB_SIZE_UNIFIED
+    GRAY = (0.30, 0.30, 0.30)
+    WHITE = (1, 1, 1)
+
+    # 三行垂直布局：F2（上）/ F0（中）/ F1（下），各占固定区域（9 mm 高）：
+    #   [0.0, 2.3] 下小字区   [2.3, 6.6] 主字区   [6.6, 9.0] 上小字区
+    # 基线位置按字号和 cap 高（DejaVu ≈ 0.74 em）居中于各自区域
+    dn_y = y + (2.3 * mm - sub * 0.74) / 2
+    cy = y + 2.3 * mm + (4.3 * mm - size * 0.74) / 2
+    up_y = y + 6.6 * mm + (2.4 * mm - sub * 0.74) / 2
+
+    # F0 主功能
+    col = WHITE if invert else (0, 0, 0)
+    w = _rich_width(main, "DVB", size)
+    _draw_rich(c, main, "DVB", size, cx - w / 2, cy, color=col)
+    draw_sqrt_bar(c, main, "DVB", size, cx - w / 2, cy, stroke_color=col)
+
+    sub_col = (0.85, 0.85, 0.85) if invert else GRAY
+    # F2 功能（上方）
     if fn2:
-        w2 = _rich_width(fn2, "DVB", SUB_SIZE_UNIFIED)
-        _draw_rich(c, fn2, "DVB", SUB_SIZE_UNIFIED, x + KEY - PAD - w2, y + PAD, color_gray=True)
-        draw_sqrt_bar(c, fn2, "DVB", SUB_SIZE_UNIFIED, x + KEY - PAD - w2, y + PAD)
+        w2 = _rich_width(fn2, "DVB", sub)
+        _draw_rich(c, fn2, "DVB", sub, cx - w2 / 2, up_y, color=sub_col)
+        draw_sqrt_bar(c, fn2, "DVB", sub, cx - w2 / 2, up_y, stroke_color=sub_col)
+    # F1 功能（下方）
+    if fn1:
+        w1 = _rich_width(fn1, "DVB", sub)
+        _draw_rich(c, fn1, "DVB", sub, cx - w1 / 2, dn_y, color=sub_col)
+        draw_sqrt_bar(c, fn1, "DVB", sub, cx - w1 / 2, dn_y, stroke_color=sub_col)
 
 
 def draw_sheet(c, title):
@@ -189,7 +192,7 @@ def draw_sheet(c, title):
     c.setFont("CJK", 8.5)
     c.setFillColorRGB(0.3, 0.3, 0.3)
     c.drawString(MARGIN, h - MARGIN - 6 * mm,
-                 "每格 9×9 mm，沿灰框剪开。黑色大字 = 主页面；左下小字 = Fn 页 1；右下小字 = Fn 页 2。")
+                 "每格 9×9 mm，沿灰框剪开。中间黑字 = 主页面；上方灰字 = Fn 页 2；下方灰字 = Fn 页 1。")
     c.drawString(MARGIN, h - MARGIN - 10 * mm,
                  "Fn 为一次性前缀键（Fn Fn 到页 2）。S4 短按 DEL（退格），长按 ≥0.8 s 关机。")
     # 校准线

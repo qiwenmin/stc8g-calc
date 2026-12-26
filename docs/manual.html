@@ -375,11 +375,15 @@
   <kbd>1</kbd><kbd>0</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>5</kbd>(x!) → <span class="disp"> 3.629 06</span> （= 3 628 800）
 </div>
 
-<h3>取 123.456 的小数部分</h3>
+<h3>分别取 123.456 的整数部分和小数部分</h3>
+<p>INT 和 FRAC 都是<b>直接替换 X</b>，不保留原值。想两个都要，先多按一次 <kbd>Enter</kbd> 把原值复制到 Y。</p>
 <div class="example">
-  <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>.</kbd><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd> <kbd>Enter</kbd><br>
-  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>÷</kbd>(FRAC) → <span class="disp"> 456.0-03</span> （0.456）<br>
-  想要整数部分的话，用 <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>EE</kbd>(⇄) 把 Y 的 123.456 换回 X，再 <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>9</kbd>(INT) → <span class="disp"> 123.0 00</span>
+  <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>.</kbd><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd> <kbd>Enter</kbd> <kbd>Enter</kbd><br>
+  <span style="color:var(--muted); font-size:.9em">栈：X=123.456 &nbsp;Y=123.456</span><br>
+  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>÷</kbd>(FRAC) → <span class="disp"> 456.0-03</span><br>
+  <span style="color:var(--muted); font-size:.9em">栈：X=0.456 &nbsp;Y=123.456</span><br>
+  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>EE</kbd>(⇄) → <span class="disp"> 123.5 03</span><br>
+  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>9</kbd>(INT) → <span class="disp"> 123.0 00</span>
 </div>
 
 <h3>连乘：1 × 2 × 3 × … × 6</h3>

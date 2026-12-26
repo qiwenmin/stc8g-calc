@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """生成计算器键帽纸（9mm × 9mm）的 PDF 打印文档。
 
-版式：每个键帽纸 9×9 mm。
+版式：每个键帽纸 10×10 mm。
   - 主功能（Page 0）：居中大字
   - Fn 页 1 功能：左下角小字
   - Fn 页 2 功能：右下角小字
@@ -53,12 +53,12 @@ KEYS = [
     ("+",   1.00, "^{y}√x",    None),
 ]
 
-KEY = 9 * mm
+KEY = 10 * mm
 GAP = 3 * mm
 MARGIN = 15 * mm
-MAIN_SIZE = 3.8 * mm     # F0 主功能（中间）
-SUB_SIZE = 1.9 * mm      # F1 / F2 功能（下 / 上）
-PAD = 0.7 * mm
+MAIN_SIZE = 4.2 * mm     # F0 主功能（中间）
+SUB_SIZE = 2.1 * mm      # F1 / F2 功能（下 / 上）
+PAD = 0.8 * mm
 
 
 
@@ -172,12 +172,12 @@ def draw_key(c, x, y, main, scale, fn1, fn2):
     GRAY = (0, 0, 0)                      # F1/F2 小字全黑，打印清楚
     WHITE = (1, 1, 1)
 
-    # 三行垂直布局：F2（上）/ F0（中）/ F1（下），各占固定区域（9 mm 高）：
-    #   [0.0, 2.3] 下小字区   [2.3, 6.6] 主字区   [6.6, 9.0] 上小字区
+    # 三行垂直布局：F2（上）/ F0（中）/ F1（下），各占固定区域（10 mm 高）：
+    #   [0.0, 2.6] 下小字区   [2.6, 7.3] 主字区   [7.3, 10.0] 上小字区
     # 基线位置按字号和 cap 高（DejaVu ≈ 0.74 em）居中于各自区域
-    dn_y = y + (2.3 * mm - sub * CAP_H) / 2
-    cy = y + 2.3 * mm + (4.3 * mm - size * CAP_H) / 2
-    up_y = y + 6.6 * mm + (2.4 * mm - sub * CAP_H) / 2
+    dn_y = y + (2.6 * mm - sub * CAP_H) / 2
+    cy = y + 2.6 * mm + (4.7 * mm - size * CAP_H) / 2
+    up_y = y + 7.3 * mm + (2.7 * mm - sub * CAP_H) / 2
 
     # F0 主功能
     col = WHITE if invert else (0, 0, 0)
@@ -206,7 +206,7 @@ def draw_sheet(c, title):
     c.setFont("CJK", 8.5)
     c.setFillColorRGB(0.3, 0.3, 0.3)
     c.drawString(MARGIN, h - MARGIN - 6 * mm,
-                 "每格 9×9 mm，沿灰框剪开。中间 = 主页面；上方 = Fn 页 2；下方 = Fn 页 1。")
+                 "每格 10×10 mm，沿灰框剪开。中间 = 主页面；上方 = Fn 页 2；下方 = Fn 页 1。")
     c.drawString(MARGIN, h - MARGIN - 10 * mm,
                  "Fn 为一次性前缀键（Fn Fn 到页 2）。S4 短按 DEL（退格），长按 ≥0.8 s 关机。")
     # 校准线
@@ -241,7 +241,7 @@ def draw_sheet(c, title):
 
 def main(out):
     c = canvas.Canvas(out, pagesize=A4)
-    draw_sheet(c, "STC8G 计算器键帽纸 — 9 mm × 9 mm（一页 4 套）")
+    draw_sheet(c, "STC8G 计算器键帽纸 — 10 mm × 10 mm（一页 4 套）")
     c.save()
     print(f"written: {out}")
 

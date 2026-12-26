@@ -1,0 +1,26 @@
+#pragma once
+
+#include "compat.h"
+
+#include <stdint.h>
+#include <stdbool.h>
+
+void io_init(void);
+
+void io_enable_interrupts(void);
+
+void io_display_put_char(uint8_t pos, uint8_t ch);
+void io_display_put_dot(uint8_t pos, uint8_t dot);
+
+void io_display_clear(void);
+void io_display_update(void);
+
+void io_display_brightness(uint8_t val);
+void io_display_on(bool on);
+
+uint32_t io_key(void);
+
+void io_power_on(bool on);
+
+unsigned int io_millis(void);
+void timer2_isr(void) __interrupt (12);

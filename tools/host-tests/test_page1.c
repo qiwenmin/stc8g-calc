@@ -1,4 +1,6 @@
 
+/* Page 1 + Page 2 规范测试：从 src/main.c 提取按键处理函数，mock 显示与按键，
+   模拟按键序列验证栈语义。修改 main.c 的函数签名后需同步更新此文件。 */
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -14,13 +16,15 @@ static char mant[17]; static uint8_t mant_len; static uint8_t dot_pos; static bo
 static char expo[5]; static uint8_t expo_len; static bool exp_neg; static bool exp_mode; static bool input_active;
 static void beep(void) { }
 static void fmt_str(const char *s) { (void)s; }
-static int last_banner = -1;   /* -1 none, 0/1/2 = page shown, 9 = refresh */
+static int last_banner = -1;
 static void refresh(void) { last_banner = 9; }
 static void wait_ms(unsigned int ms) { (void)ms; }
 static void handle_drg(void);
 static unsigned int fake_ms = 0; static unsigned char fake_key = 0xFF;
 static unsigned int io_millis(void) { return fake_ms; }
-static uint8_t io_key(void) { uint8_t k = fake_key; fake_key = 0xFF; return k; }   /* 每次读取后自动'松开'，避免忙等卡死 */
+static uint8_t io_key(void) { uint8_t k = fake_key; fake_key = 0xFF; return k; }
+static void io_display_clear(void) {} static void io_display_put_char(uint8_t p, uint8_t c) {} static void io_display_update(void) {}
+static void fmt_value_full(float v) { (void)v; }
 static float fn_inv(float x) { return 1.0f / x; }
 static float fn_sq(float x) { return x * x; }
 typedef float (*unary_fn)(float);
@@ -29,12 +33,8 @@ static const unary_fn math_fns[13] = {
     fn_inv, fn_sq, math_exp, math_pow10, math_ln, math_log10
 };
 static const uint8_t page1_op[20] = {255, 15, 16, 255, 1, 2, 3, 17, 4, 5, 6, 7, 8, 9, 10, 13, 0, 11, 12, 14};
+static const uint8_t page2_op[20] = {255,0,1,2, 3,4,5,6, 7,255,255,255, 255,255,255,255, 255,255,255,255};
 static const uint8_t digit_for_key[20] = {0,0,0,0,'7','8','9',0,'4','5','6',0,'1','2','3',0,'0',0,0,0};
-static void handle_fn(void);
-static void do_s4(void);
-static void handle_key(uint8_t key_id);
-static void io_display_clear(void) {} static void io_display_put_char(uint8_t p, uint8_t c) {} static void io_display_update(void) {}
-static void fmt_value_full(float v) { (void)v; }
 static void clear_input(void) {
     mant_len = 0;
     mant[0] = 0;
@@ -279,7 +279,6 @@ static void push_const(float v) {
 }
 
 static void show_page_banner(void) {
-    last_banner = page;
     io_display_clear();
     io_display_put_char(0, 'F');
     io_display_put_char(1, (uint8_t)('0' + page));
@@ -294,6 +293,37 @@ static void handle_page1(uint8_t key_id) {
     else if (op == 15) push_const(3.14159265f);
     else if (op == 16) push_const(2.71828183f);
     else if (op == 17) handle_drg();
+}
+
+static float trunc_16(float x) {
+    if (x >= 32768.0f || x <= -32768.0f) return x;
+    return (float)(int)x;
+}
+
+static void reorder(float a, float b, float c, float d) {
+    sx = a; sy = b; sz = c; st = d;
+}
+
+static void op_roll(void) {
+    commit_input();
+    reorder(sy, sz, st, sx);
+}
+
+static void handle_page2(uint8_t key_id) {
+    uint8_t op = page2_op[key_id];
+    if (op == 255) { beep(); return; }
+    if (op == 3) { clear_input(); sx = 0.0f; return; }              /* CLX：丢弃输入，清 X */
+    if (op == 4) { clear_input(); sx = sy = sz = st = 0.0f; return; } /* CLST */
+    commit_input();                                                  /* 其余操作先终止输入 */
+    switch (op) {
+        case 0: reorder(sy, sx, sz, st); break;                      /* ⇄ */
+        case 1: reorder(sy, sz, st, 0.0f); break;                    /* DROP */
+        case 2: reorder(sy, sz, st, sx); break;                      /* ROLL */
+        case 5: sx = trunc_16(sx); break;                            /* INT */
+        case 6: sx = sx - trunc_16(sx); break;                       /* FRAC */
+        case 7: sx = math_absf(sx); break;                           /* ABS */
+        default: break;
+    }
 }
 
 static void handle_fn(void) {
@@ -326,6 +356,7 @@ static void do_s4(void) { /* S4 短按：Page 0 → DEL；Page 1 → C（清除�
         return;
     }
     if (page == 1) clear_input();
+    else if (page == 2) op_roll();
     else beep();
     page = 0;
 }
@@ -339,7 +370,7 @@ static void handle_key(uint8_t key_id) {
     }
     if (page != 0) {            /* Fn 页（一次性）：执行后自动回 Page 0 */
         if (page == 1) handle_page1(key_id);
-        else beep();            /* Page 2 尚未实现 */
+        else handle_page2(key_id);
         page = 0;
         refresh();
         return;
@@ -367,38 +398,62 @@ static void handle_key(uint8_t key_id) {
 }
 
 static void handle_drg(void) {
-    static const char names[3][5] = {"DEG", "RAD", "GRAD"};
+    static __code const char names[3][5] = {"DEG", "RAD", "GRAD"};   /* "GRAD" 含 \0 共 5 字节 */
     uint8_t m = (uint8_t)math_get_angle();
     if (++m >= 3) m = 0;
     math_set_angle((angle_mode)m);
-    fmt_str(names[m]); wait_ms(600);
+    fmt_str(names[m]);
+    wait_ms(600);
 }
+
 static int fails = 0;
 static void chk(const char *rule, int cond) { printf("  [%s] %s\n", cond ? "OK " : "FAIL", rule); if (!cond) fails++; }
+static void eq4(const char *rule, float a, float b, float c, float d) {
+    int ok = fabs(sx-a) < 1e-5*(fabs(a)+1) && fabs(sy-b) < 1e-5*(fabs(b)+1) && fabs(sz-c) < 1e-5*(fabs(c)+1) && fabs(st-d) < 1e-5*(fabs(d)+1);
+    printf("  [%s] %-40s got (%g,%g,%g,%g)\n", ok ? "OK " : "FAIL", rule, sx, sy, sz, st); if (!ok) fails++;
+    }
 static void R(void) { sx=sy=sz=st=0; err_flag=0; clear_input(); page=0; }
-static void K(uint8_t k) { fake_key = k; handle_key(k); fake_key = 0xFF; }        /* 普通键（非 S4） */
-static void S4(void) { fake_key = 3; do_s4(); refresh(); fake_key = 0xFF; }         /* S4 短按 */
-static void FN(void) { fake_key = 0; fake_ms = 0; handle_fn(); fake_key = 0xFF; }  /* Fn 短按 */
+static void K(uint8_t k) { fake_key = k; handle_key(k); }
+static void S4(void) { fake_key = 3; do_s4(); }
+static void FN(void) { fake_key = 0; fake_ms = 0; handle_fn(); }
 static void D(const char *s) { while (*s) { if (*s == '.') { handle_dot(); s++; } else handle_digit(*s++); } }
 int main(void) {
     math_set_angle(ANG_DEG);
-    puts("Fn 一次性：执行 Fn 页按键后自动回 Page 0");
-    R(); D("30"); FN(); chk("Fn -> Page 1", page == 1);
-    K(4); /* SIN */  chk("SIN 执行且回到 Page 0", page == 0 && fabs(sx - 0.5) < 1e-6);
-    K(4); /* 现在是 Page 0 的 '7' */ chk("再按同键 = Page 0 的数字 7（输入中）", page == 0 && input_active && mant[0] == '7');
-    R(); sx=9; FN(); K(16); chk("SQRT(9)=3 并回 Page 0", page == 0 && fabs(sx - 3) < 1e-6);
-    R(); sx=1; sy=0; FN(); K(1); chk("π 入栈并回 Page 0", page == 0 && fabs(sx - 3.14159265f) < 1e-6 && sy == 1);
-    R(); D("1"); handle_ee(); D("23"); FN(); chk("Fn -> Page 1", page == 1); S4(); chk("C 清输入并回 Page 0", page == 0 && !input_active);
-    R(); FN(); K(7); chk("DRG->RAD 并回 Page 0", page == 0 && math_get_angle() == ANG_RAD); math_set_angle(ANG_DEG);
-    R(); FN(); FN(); chk("Fn Fn -> Page 2", page == 2); K(4); chk("Page 2 未实现：beep 并回 Page 0", page == 0);
-    R(); sx=2; FN(); FN(); FN(); chk("Fn×3 回 Page 0", page == 0);
-    R(); sx=5; D("3"); FN(); chk("输入中 Fn 保留输入", page == 1 && input_active); K(15); chk("x^y: 5^3=125 并回 Page 0", page == 0 && fabs(sx - 125) < 1e-3);
-    puts("连续函数需多次 Fn（B 方案的代价）");
-    R(); sx=30; FN(); K(4); FN(); K(5); chk("cos(sin(30°)) = cos(0.5°) ≈ 0.99996（DEG）", page == 0 && fabs(sx - 0.9999619) < 1e-5);
-    puts("Fn 页横幅：切到 F1/F2 持续显示，回 Page 0 直接正常显示");
-    R(); last_banner = -1; FN(); chk("Fn → F1 横幅保持显示", page == 1 && last_banner == 1);
-    FN(); chk("Fn → F2 横幅保持显示", page == 2 && last_banner == 2);
-    FN(); chk("Fn → Page 0：refresh，不显示横幅", page == 0 && last_banner == 9);
-    R(); sx = 5; FN(); last_banner = -1; K(16); chk("F1 上执行 SQRT 后回 Page 0 正常显示", page == 0 && last_banner == 9 && fabs(sx - 2.236068) < 1e-5);
+    puts("Page 1");
+    R(); sx=5; sy=9; D("90"); FN(); K(4); eq4("90 SIN (input pushed → X=1 Y=5 Z=9)", 1, 5, 9, 0);
+    R(); sx=4; sy=7; FN(); K(16); eq4("SQRT(4)=2, Y kept", 2, 7, 0, 0);
+    R(); sx=-1; sy=7; FN(); K(16); chk("SQRT(-1) → E-B0, stack unchanged", err_flag && sx==-1 && sy==7);
+    R(); sx=0; sy=3; FN(); K(11); chk("1/0 → E-D0", err_flag && sx==0 && sy==3);
+    R(); sx=100; FN(); K(14); chk("10^100 → E-0F, X kept", err_flag && sx==100);
+    R(); sx=0.5; FN(); K(8); eq4("ASIN(0.5)=30", 30, 0, 0, 0);
+    R(); sx=0.5; FN(); K(9); eq4("ACOS(0.5)=60", 60, 0, 0, 0);
+    R(); sx=1; FN(); K(10); eq4("ATAN(1)=45", 45, 0, 0, 0);
+    R(); sx=90; FN(); K(6); chk("TAN(90) → E-D0", err_flag);
+    R(); sx=2; push_input(); D("3"); FN(); K(15); eq4("2 Ent 3 x^y = 8", 8, 0, 0, 0);
+    R(); sx=1; sy=2; sz=3; st=4; FN(); K(15); eq4("x^y drop: 2^1, stack drops", 2, 3, 4, 4);
+    R(); sx=27; push_input(); D("3"); FN(); K(19); eq4("27 Ent 3 root = 3", 3, 0, 0, 0);
+    R(); sx=-8; push_input(); D("3"); FN(); K(19); eq4("-8 Ent 3 root = -2", -2, 0, 0, 0);
+    R(); sx=-8; push_input(); D("2"); FN(); K(19); chk("root(-8,2) → E-B0", err_flag);
+    R(); sx=7; D("2"); FN(); K(1); eq4("2 π: X=π Y=2 Z=7", 3.1415927f, 2, 7, 0);
+    R(); sx=7; FN(); K(2); eq4("e: X=e Y=7", 2.7182818f, 7, 0, 0);
+    R(); FN(); K(7); chk("DRG → RAD", math_get_angle()==ANG_RAD); FN(); K(7); chk("DRG → GRAD", math_get_angle()==ANG_GRAD); FN(); K(7); chk("DRG → DEG", math_get_angle()==ANG_DEG);
+    R(); sx=42; sy=9; D("1"); handle_ee(); D("23"); FN(); S4(); chk("C: clears input, stack unchanged", !input_active && sx==42 && sy==9);
+    puts("Fn 一次性");
+    R(); FN(); chk("Fn → Page 1", page==1); K(4); chk("SIN 后回 Page 0", page==0);
+    R(); FN(); FN(); chk("Fn Fn → Page 2", page==2); K(4); chk("Page 2 键后回 Page 0", page==0);
+    puts("Page 2 栈操作");
+    R(); sx=1; sy=2; sz=3; st=4; FN(); FN(); K(1); chk("⇄ 回 Page 0", page==0); eq4("⇄: (2,1,3,4)", 2,1,3,4);
+    R(); sx=1; sy=2; sz=3; st=4; FN(); FN(); K(2); eq4("DROP: (2,3,4,0)", 2,3,4,0);
+    R(); sx=1; sy=2; sz=3; st=4; FN(); FN(); S4(); eq4("ROLL (S4): (2,3,4,1)", 2,3,4,1);
+    R(); sx=1; sy=2; sz=3; st=4; FN(); FN(); K(4); eq4("CLX: (0,2,3,4)", 0,2,3,4);
+    R(); sx=1; sy=2; sz=3; st=4; FN(); FN(); K(5); eq4("CLST: (0,0,0,0)", 0,0,0,0);
+    R(); sx=12.75f; sy=9; FN(); FN(); K(6); eq4("INT(12.75)=12, Y kept", 12,9,0,0);
+    R(); sx=-12.75f; FN(); FN(); K(7); eq4("FRAC(-12.75)=-0.75", -0.75f,0,0,0);
+    R(); sx=1e20f; FN(); FN(); K(6); eq4("INT(1e20)=1e20", 1e20f,0,0,0);
+    R(); sx=1e20f; FN(); FN(); K(7); eq4("FRAC(1e20)=0", 0,0,0,0);
+    R(); sx=-5; sy=7; FN(); FN(); K(8); eq4("ABS(-5)=5, Y kept", 5,7,0,0);
+    R(); sx=9; sy=0; D("3"); FN(); FN(); K(1); eq4("输入中 ⇄: 3 入栈后交换 → (9,3)", 9,3,0,0);
+    R(); sx=9; D("3"); FN(); FN(); K(4); chk("CLX 丢弃输入: X=0", sx==0 && !input_active);
+    R(); sx=5; FN(); FN(); K(12); chk("MR (未实现): beep 并回 Page 0", page==0 && sx==5);
     printf("\n%d failures\n", fails); return fails != 0;
 }

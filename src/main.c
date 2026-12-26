@@ -26,7 +26,7 @@ static bool exp_neg;
 static bool exp_mode;
 static bool input_active;
 
-#define FW_VER 25            /* 开机显示 b12，每次改固件递增，用于确认烧录版本 */
+#define FW_VER 27            /* 开机显示 b12，每次改固件递增，用于确认烧录版本 */
 #define NO_DOT 0xFF
 #define LONG_PRESS_MS 800
 #define IDLE_MS 30000
@@ -319,12 +319,14 @@ static void handle_fn(void) {
 }
 
 /* Fn 页为"一次性"（HP 前缀键风格）：Fn 切到 Page 1/2 后，下一个键执行完自动回 Page 0 */
+static void op_roll(void);
 static void do_s4(void) { /* S4 短按：Page 0 → DEL；Page 1 → C（清除整个输入） */
     if (page == 0) {
         handle_del();
         return;
     }
     if (page == 1) clear_input();
+    else if (page == 2) op_roll();
     else beep();
     page = 0;
 }
@@ -441,6 +443,50 @@ static void handle_page1(uint8_t key_id) {
     else if (op == 17) handle_drg();
 }
 
+/* ---------------- Page 2：栈操作 ---------------- */
+
+/* |x| 超出 16 位 int 范围时小数部分必为 0（float 24 位尾数），直接用 x 本身 */
+static float trunc_16(float x) {
+    if (x >= 32768.0f || x <= -32768.0f) return x;
+    return (float)(int)x;
+}
+
+/* 栈重排：(sx,sy,sz,st) ← (a,b,c,d) */
+static void reorder(float a, float b, float c, float d) {
+    sx = a; sy = b; sz = c; st = d;
+}
+
+static void op_roll(void) {
+    commit_input();
+    reorder(sy, sz, st, sx);
+}
+
+/* Page 2 键 → 操作表（键 1..19）：0 ⇄ 1 DROP 2 ROLL 3 CLX 4 CLST 5 INT 6 FRAC 7 ABS；255 未实现 */
+static __code const uint8_t page2_op[20] = {
+    255, 0, 1, 2,                /* Fn  ⇄   DROP ROLL(S4) */
+    3,   4, 5, 6,                /* CLX CLST INT FRAC */
+    7,   255,255,255,            /* ABS M+  M-  MR */
+    255, 255,255,255,            /* MC  M*  M/  STO */
+    255, 255,255,255             /* x!  VIEW —   — */
+};
+
+static void handle_page2(uint8_t key_id) {
+    uint8_t op = page2_op[key_id];
+    if (op == 255) { beep(); return; }
+    if (op == 3) { clear_input(); sx = 0.0f; return; }              /* CLX：丢弃输入，清 X */
+    if (op == 4) { clear_input(); sx = sy = sz = st = 0.0f; return; } /* CLST */
+    commit_input();                                                  /* 其余操作先终止输入 */
+    switch (op) {
+        case 0: reorder(sy, sx, sz, st); break;                      /* ⇄ */
+        case 1: reorder(sy, sz, st, 0.0f); break;                    /* DROP */
+        case 2: reorder(sy, sz, st, sx); break;                      /* ROLL */
+        case 5: sx = trunc_16(sx); break;                            /* INT */
+        case 6: sx = sx - trunc_16(sx); break;                       /* FRAC */
+        case 7: sx = math_absf(sx); break;                           /* ABS */
+        default: break;
+    }
+}
+
 static void handle_key(uint8_t key_id) {
     if (key_id >= 20) return;
     if (err_flag) err_flag = false;
@@ -450,7 +496,7 @@ static void handle_key(uint8_t key_id) {
     }
     if (page != 0) {            /* Fn 页（一次性）：执行后自动回 Page 0 */
         if (page == 1) handle_page1(key_id);
-        else beep();            /* Page 2 尚未实现 */
+        else handle_page2(key_id);
         page = 0;
         refresh();
         return;

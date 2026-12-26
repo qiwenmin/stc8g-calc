@@ -73,25 +73,45 @@ def _unified_sub_size():
 SUB_SIZE_UNIFIED = _unified_sub_size()
 
 
+def draw_sqrt_bar(c, text, font, size, left, baseline):
+    """在 text 中 √ 之后的内容上方画横线，与根号顶部相连。left 为 text 左边缘 x。"""
+    if '√' not in text:
+        return
+    w_before = pdfmetrics.stringWidth(text[:text.index('√') + 1], font, size)
+    w_rest = pdfmetrics.stringWidth(text[text.index('√') + 1:], font, size)
+    # 横线与根号钩顶齐平（DejaVu 的 √ 钩顶约 0.73 em），x 顶在 0.55 em，自然留出空隙
+    line_y = baseline + size * 0.705
+    x0_ = left + w_before - size * 0.17        # 向左伸到根号钩顶
+    x1_ = left + w_before + w_rest + size * 0.03
+    c.setLineWidth(size * 0.085)
+    c.setStrokeGray(0.30 if size < MAIN_SIZE * 0.5 else 0)   # 小字用灰
+    c.line(x0_, line_y, x1_, line_y)
+
+
 def draw_key(c, x, y, main, scale, fn1, fn2):
     c.setLineWidth(0.25)
     c.setStrokeGray(0.5)
     c.rect(x, y, KEY, KEY, stroke=1, fill=0)
 
-    has_sub = fn1 is not None or fn2 is not None
-    # 主功能：有小字时略上移
-    cy = y + KEY / 2 - MAIN_SIZE * 0.36 + (0.9 * mm if has_sub else 0)
+    # 主功能：所有键同一基线（Fn 也不例外），略上移给小字留空间
+    cy = y + KEY / 2 - MAIN_SIZE * 0.36 + 0.9 * mm
     c.setFillColorRGB(0, 0, 0)
-    c.setFont("DVB", MAIN_SIZE * scale)
-    c.drawCentredString(x + KEY / 2, cy, main)
+    size = MAIN_SIZE * scale
+    c.setFont("DVB", size)
+    cx = x + KEY / 2
+    c.drawCentredString(cx, cy, main)
+    draw_sqrt_bar(c, main, "DVB", size, cx - pdfmetrics.stringWidth(main, "DVB", size) / 2, cy)
 
     # Fn 页小字（深灰），全部键统一字号：取所有左右并排组合中最宽者所需的字号
     c.setFillColorRGB(0.30, 0.30, 0.30)
     c.setFont("DVB", SUB_SIZE_UNIFIED)
     if fn1:
         c.drawString(x + PAD, y + PAD, fn1)
+        draw_sqrt_bar(c, fn1, "DVB", SUB_SIZE_UNIFIED, x + PAD, y + PAD)
     if fn2:
+        w2 = pdfmetrics.stringWidth(fn2, "DVB", SUB_SIZE_UNIFIED)
         c.drawRightString(x + KEY - PAD, y + PAD, fn2)
+        draw_sqrt_bar(c, fn2, "DVB", SUB_SIZE_UNIFIED, x + KEY - PAD - w2, y + PAD)
 
 
 def draw_sheet(c, title):
@@ -102,33 +122,42 @@ def draw_sheet(c, title):
     c.setFont("CJK", 8.5)
     c.setFillColorRGB(0.3, 0.3, 0.3)
     c.drawString(MARGIN, h - MARGIN - 6 * mm,
-                 "每格 9×9 mm，沿灰框剪开。黑色大字 = 主页面；左下小字 = Fn 页 1；右下小字 = Fn 页 2。"
-                 "Fn 为一次性前缀键（Fn Fn 到页 2）。S4 短按 DEL，长按关机。")
+                 "每格 9×9 mm，沿灰框剪开。黑色大字 = 主页面；左下小字 = Fn 页 1；右下小字 = Fn 页 2。")
+    c.drawString(MARGIN, h - MARGIN - 10 * mm,
+                 "Fn 为一次性前缀键（Fn Fn 到页 2）。S4 短按 DEL（退格），长按 ≥0.8 s 关机。")
     # 校准线
     c.setLineWidth(0.4)
     c.setStrokeGray(0)
-    c.line(MARGIN, h - MARGIN - 12 * mm, MARGIN + 50 * mm, h - MARGIN - 12 * mm)
+    c.line(MARGIN, h - MARGIN - 15 * mm, MARGIN + 50 * mm, h - MARGIN - 15 * mm)
     c.setFont("CJK", 6.5)
-    c.drawRightString(MARGIN + 50 * mm, h - MARGIN - 16 * mm, "校准线 50 mm")
+    c.drawRightString(MARGIN + 50 * mm, h - MARGIN - 19 * mm, "校准线 50 mm")
     c.setFont("CJK", 6.5)
-    c.drawString(MARGIN + 53 * mm, h - MARGIN - 14.5 * mm, "打印后量此线，须为 50 mm（打印缩放设为 100% / 实际大小）")
+    c.drawString(MARGIN + 53 * mm, h - MARGIN - 17.5 * mm, "打印后量此线，须为 50 mm（打印缩放设为 100% / 实际大小）")
 
     grid_w = 4 * KEY + 3 * GAP
-    x0 = (w - grid_w) / 2
-    y0 = h - MARGIN - 24 * mm - 5 * KEY - 4 * GAP
+    grid_h = 5 * KEY + 4 * GAP
+    set_gap = 8 * mm
+    total_w = 2 * grid_w + set_gap
+    total_h = 2 * grid_h + set_gap
+    x_left = (w - total_w) / 2
+    top = h - MARGIN - 24 * mm                 # 说明文字下方
+    y_bottom = MARGIN + 5 * mm
+    # 垂直方向在 [MARGIN, top] 内居中
+    y_bottom = MARGIN + max(0, (top - MARGIN - total_h) / 2)
 
-    for i, (main, scale, fn1, fn2) in enumerate(KEYS):
-        row, col = divmod(i, 4)
-        x = x0 + col * (KEY + GAP)
-        y = y0 + (4 - row) * (KEY + GAP)
-        draw_key(c, x, y, main, scale, fn1, fn2)
+    for set_idx in range(4):
+        srow, scol = divmod(set_idx, 2)       # 0: 左上, 1: 右上, 2: 左下, 3: 右下
+        bx = x_left + scol * (grid_w + set_gap)
+        by = y_bottom + (1 - srow) * (grid_h + set_gap)
+        for i, (main, scale, fn1, fn2) in enumerate(KEYS):
+            row, col = divmod(i, 4)
+            draw_key(c, bx + col * (KEY + GAP), by + (4 - row) * (KEY + GAP),
+                     main, scale, fn1, fn2)
 
 
 def main(out):
     c = canvas.Canvas(out, pagesize=A4)
-    draw_sheet(c, "STC8G 计算器键帽纸 — 9 mm × 9 mm")
-    c.showPage()
-    draw_sheet(c, "STC8G 计算器键帽纸 — 备用")
+    draw_sheet(c, "STC8G 计算器键帽纸 — 9 mm × 9 mm（一页 4 套）")
     c.save()
     print(f"written: {out}")
 

@@ -1,0 +1,115 @@
+#include "display_fmt.h"
+#include "io.h"
+#include "calc_math.h"
+
+void fmt_str(const char *s) {
+    uint8_t i = 0;
+    io_display_clear();
+    while (s[i] && i < 8) {
+        io_display_put_char(i, (uint8_t)s[i]);
+        i++;
+    }
+    io_display_update();
+}
+
+/* 从 [1,10) 的尾数提取 n 位有效数字（最后一位四舍五入）。
+   返回 true 表示进位溢出到 10^n（调用方需上移一个量级）。 */
+static bool extract_digits(float av, uint8_t *dig, uint8_t n) {
+    uint8_t i;
+    float frac = av - (float)(int)av;
+    dig[0] = (uint8_t)(int)av;
+    for (i = 1; i < n; i++) {
+        frac = frac * 10.0f;
+        dig[i] = (uint8_t)(int)frac;
+        frac = frac - (float)dig[i];
+    }
+    if (frac >= 0.5f) {
+        int8_t j;
+        for (j = (int8_t)n - 1; j >= 0; j--) {
+            if (++dig[j] < 10) break;
+            dig[j] = 0;
+            if (j == 0) {          /* 全部进位：9.999→1.000，量级上移 */
+                dig[0] = 1;
+                for (i = 1; i < n; i++) dig[i] = 0;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/* 工程计数法显示：指数取 3 的整倍数，尾数 ndig 位有效数字。
+   ndig = 4 为正常模式，8 位分配为
+     [符号位][4 位有效数字，小数点在第 k 位后，1 ≤ k ≤ 3][指数符号位][两位指数]
+   例如 -42 显示为 "-42.00 00"，1.3e9 显示为 " 1.300 09"；
+   ndig = 7 为全精度模式（Fn 长按），隐藏指数：
+     [符号位][7 位有效数字，小数点在第 k 位后]
+   例如 -42 显示为 "-42.00000"，1.3e9 显示为 " 1.300000"。
+   正数时符号位留空。 */
+__xdata static uint8_t dig[7];   /* 有效数字缓冲：仅 show_eng/extract_digits 使用，无重入 */
+
+static void show_eng(float av, int d, bool neg, uint8_t ndig) {
+    int eng_exp, k, i, e_abs, r;
+    uint8_t pos = 0;
+    /* eng_exp = d 向下取整到 3 的倍数：先用减法求 d mod 3（结果在 [0,2]） */
+    r = d;
+    while (r >= 3) r -= 3;
+    while (r < 0) r += 3;
+    eng_exp = d - r;
+    k = d - eng_exp + 1;               /* 整数位数 1..3 */
+    if (extract_digits(av, dig, ndig)) {  /* 进位溢出：9.99→10.0 小数点右移，
+                                           999.9→1000 则指数 +3 重归一 */
+        if (k < 3) k++;
+        else { k = 1; eng_exp += 3; }
+    }
+    io_display_clear();
+    if (neg) io_display_put_char(pos, '-');
+    pos++;                                /* 符号位固定占一位，正数留空 */
+    for (i = 0; i < k; i++) {
+        io_display_put_char(pos++, (uint8_t)('0' + dig[i]));
+    }
+    io_display_put_dot(pos - 1, true);
+    for (; i < ndig; i++) {
+        io_display_put_char(pos++, (uint8_t)('0' + dig[i]));
+    }
+    if (ndig < 7) {                       /* 正常模式：指数符号位 + 两位指数 */
+        if (eng_exp < 0) io_display_put_char(pos, '-');
+        pos++;                            /* 指数符号位固定占一位，正指数留空 */
+        e_abs = (eng_exp < 0) ? -eng_exp : eng_exp;
+        io_display_put_char(pos++, (uint8_t)('0' + (uint8_t)(e_abs / 10)));
+        io_display_put_char(pos++, (uint8_t)('0' + (uint8_t)(e_abs % 10)));
+    }
+    io_display_update();
+}
+
+static void fmt_impl(float v, uint8_t ndig) {
+    float av;
+    int d = 0;
+    bool neg;
+    if (!math_finite(v)) {
+        fmt_str("E-0F");
+        return;
+    }
+    neg = (v < 0.0f);
+    if (v == 0.0f) {
+        av = 0.0f;
+        neg = false;
+    } else {
+        av = neg ? -v : v;
+        while (av >= 10.0f) { av = av / 10.0f; d++; }
+        while (av < 1.0f) { av = av * 10.0f; d--; }
+    }
+    if (d < -99 || d > 99) {
+        fmt_str("E-0F");
+        return;
+    }
+    show_eng(av, d, neg, ndig);
+}
+
+void fmt_value(float v) {
+    fmt_impl(v, 4);
+}
+
+void fmt_value_full(float v) {
+    fmt_impl(v, 7);
+}

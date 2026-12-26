@@ -81,6 +81,10 @@ static uint8_t get_segment(uint8_t ch) {
         return char_to_segment[ch - '0'];
     } else if (ch >= 'A' && ch <= 'F') {
         return char_to_segment[ch - 'A' + 10];
+    } else if (ch == 'G') {
+        return 0x7D; // G: a,f,g,e,c,d
+    } else if (ch == 'R') {
+        return 0x50; // R (r): g,e
     } else if (ch == '-') {
         return char_to_segment[17];
     } else {
@@ -135,9 +139,10 @@ static uint8_t receive(void) {
 }
 
 void io_init(void) {
-    // 初始化IO口
-    P3M0 = 0x80;    // P3.4, P3.5, P3.6推挽输出（TM1638用）；P3.7为输出，高电平保持电源接通。
+    // 初始化IO口：P3.3蜂鸣器、P3.4~P3.6 TM1638 推挽输出；P3.7 输出保持电源接通。
+    P3M0 = 0x80 | (1 << 3);
     P3M1 = 0x00;
+    P3_3 = 1;       // 蜂鸣器关断（低电平有效）
     P3_7 = 1;       // 保持电源接通
 
     // 右上角按钮：设置 P3.2 为准双向输入（默认就是输入，只需要配置成带上拉）
@@ -236,6 +241,10 @@ void io_power_on(bool on) {
     } else {
         P3_7 = 0;
     }
+}
+
+void io_buzzer(bool on) {
+    P3_3 = on ? 0 : 1;  // 低电平有效
 }
 
 static volatile unsigned int timestamp_ms = 0;

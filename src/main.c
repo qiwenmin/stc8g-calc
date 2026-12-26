@@ -1,478 +1,424 @@
 #include "compat.h"
 
 #include <stdint.h>
-#include <math.h>
-#include <string.h>
-#include <stdio.h>
-#include <float.h>
-#include "uart.h"
+#include <stdbool.h>
 #include "io.h"
 #include "util.h"
-#include "tinymath.h"
+#include "calc_math.h"
+#include "display_fmt.h"
 
-static int8_t get_first_key_index(uint32_t key) {
-    for (int8_t i = 0; i < 32; i++) {
-        if (key & (1L << i)) {
-            return i;
-        }
-    }
-    return -1;
+
+/* ---------------- 状态 ---------------- */
+__xdata static float sx, sy, sz, st;
+static uint8_t page;            /* 0 主页面，1 Fn 页 1，2 Fn 页 2（MVP 仅实现 Page 0） */
+static bool err_flag;
+
+/* 输入缓冲：mantissa（7 位有效数字 + 不计数的 leading zeros，最多 1 位整数 0 +
+   6 个小数前导 0 + 7 位有效数字 = 14 字符；点用 0x80 标志打在前一位上，不占字符）
+   + 指数段（至多 3 位数字）。 */
+__xdata static char mant[17];
+static uint8_t mant_len;
+static bool has_dot;
+static bool in_neg;
+__xdata static char expo[5];
+static uint8_t expo_len;
+static bool exp_neg;
+static bool exp_mode;
+static bool input_active;
+
+#define LONG_PRESS_MS 800
+#define IDLE_MS 30000
+
+static void wait_ms(unsigned int ms) {
+    unsigned int start = io_millis();
+    while (io_millis() - start < ms) { }
 }
 
-__code static const uint8_t key_char_map[] = "789 456 123 0.  ";
-static const uint8_t key_char_map_len = sizeof(key_char_map - 1);
-
-uint8_t in_err = 0;
-
-static void display_str(char *str) {
-    io_display_clear();
-
-    for (uint8_t i = 0; i < 8; i++) {
-        if (str[i] == 0) {
-            break;
-        }
-        io_display_put_char(i, str[i]);
-    }
-
-    io_display_update();
+static void beep(void) {
+    io_buzzer(true);
+    wait_ms(100);
+    io_buzzer(false);
 }
 
-static int log10fi(float x) {
-    // x > 0
-    int result = 0;
-
-    while ((x + 0.0005) >= 10) {
-        x /= 10;
-        result++;
-    }
-    while ((x + 0.0005) < 1) {
-        x *= 10;
-        result--;
-    }
-
-    return result;
+static void clear_input(void) {
+    mant_len = 0;
+    mant[0] = 0;
+    has_dot = false;
+    in_neg = false;
+    expo_len = 0;
+    expo[0] = 0;
+    exp_neg = false;
+    exp_mode = false;
+    input_active = false;
 }
 
-static float scale10f(float x, int n) {
-    if (n >= 0) {
-        for (int i = 0; i < n; i++) {
-            x /= 10;
-        }
-    } else {
-        for (int i = 0; i > n; i--) {
-            x *= 10;
-        }
+/* 已输入的有效数字个数（前导 0 不计：小数点前的单个 0、小数点后的前导 0）。
+   小数点以 0x80 标志打在前一位数字上，不占字符。 */
+static uint8_t mant_digit_count(void) {
+    uint8_t i, n = 0;
+    bool significant = false;
+    for (i = 0; i < mant_len; i++) {
+        uint8_t c = (uint8_t)(mant[i] & 0x7F);
+        if (c != '0') significant = true;
+        if (significant) n++;
     }
-
-    return x;
+    return n;
 }
 
-static uint8_t pick_digit(unsigned int a, unsigned int b) {
-    return '0' + ((a / b) % 10);
+/* 旧版 parse_input 的 factor 写法：小数点前 result*10+d，
+   小数点后 factor 从 0.1 起逐位缩小。解析后清 mant/has_dot，
+   其余输入状态由调用方 clear_input() 处理。 */
+static uint8_t pow10_u8(uint8_t e) {   /* 10^e, e ≤ 2 */
+    uint8_t r = 1;
+    while (e--) r = (uint8_t)(r * 10);
+    return r;
 }
 
-static void display_value(float val, bool full_precision) {
-    // 显示浮点数val到屏幕。如果full_precision为true，则显示完整精度；否则只显示4位有效数字。
-    // 将val转成工程计数法的形式：
-    //  - 最前面是符号位，如果val为正数，符号位为空格字符；如果val为负数，符号位为负号字符'-'。
-    //  - 然后显示4位有效数字，小数点前面可以有1位、2位或3位数字（保证指数必须是3的倍数）。
-    //  - 然后是科学计数法的指数部分，先是指数的符号位，空格字符表示正数，负号字符表示负数。
-    //  - 然后是指数的数字部分，显示2位数字，不到2位前面补零。
-    // 几个例子：
-    //  - 3.1415926 - " 3.142 00"
-    //  - 0.000234  - " 234.0-06"
-    //  - -12345.67 - "-13.24 03"
-
-    io_display_clear();
-
-    // 特殊情况
-    if (val > FLT_MAX || val < -FLT_MAX) {
-        display_str("E-0F");
-        io_display_update();
-        return;
+/* 指数数字串 → 整数。单独成函数：SDCC 4.4 在 parse_input 内联此循环时
+   会把累加体判为死代码删掉（n 恒为 0），见 03 §5。 */
+static int parse_exponent(void) {
+    uint8_t i;
+    uint8_t d;
+    int n = 0;
+    i = expo_len;
+    while (i > 0) {
+        d = (uint8_t)(expo[i - 1] - '0');
+        if (d > 9) d = 0;
+        n = (int)(n + (int)d * pow10_u8(expo_len - i));
+        i--;
     }
-
-    if (val == 0.0f) {
-        io_display_put_char(0, ' ');
-        io_display_put_char(1, '0' | 0x80);
-        io_display_put_char(2, '0');
-        io_display_put_char(3, '0');
-        io_display_put_char(4, '0');
-        io_display_put_char(5, full_precision ? '0' : ' ');
-        io_display_put_char(6, '0');
-        io_display_put_char(7, '0');
-        io_display_update();
-        return;
-    }
-
-    // 符号位
-    if (val < 0) {
-        io_display_put_char(0, '-');
-        val = -val;
-    }
-
-    // 得到 log10(val)，再向下取整
-    // int exp = (int)floorf(log10f(val));
-    int exp = log10fi(val);
-    int eng_exp = exp - (exp % 3);
-    if ((exp < 0) && (eng_exp != exp)) {
-        eng_exp -= 3;
-    }
-    // float scaled = val / powf(10, exp);
-    float scaled = scale10f(val, exp);
-
-    if (full_precision) {
-        for (int i = 1; i < 8; i++) {
-            io_display_put_char(i, '0' + (int)(scaled));
-            scaled -= (int)(scaled);
-            scaled *= 10;
-        }
-    } else {
-        // 将 scaled 转成整数来获取有效数字（4位）
-        // 如 scaled = 1.2345 -> 1234，保留3位小数
-        unsigned int fixed = (unsigned int)(scaled * 1000 + 0.5f);  // 四舍五入
-
-        // 显示有效数字
-        io_display_put_char(1, pick_digit(fixed, 1000));
-        io_display_put_char(2, pick_digit(fixed, 100));
-        io_display_put_char(3, pick_digit(fixed, 10));
-        io_display_put_char(4, pick_digit(fixed, 1));
-    }
-
-    // 放小数点
-    io_display_put_dot(1 + (exp - eng_exp), true);
-
-    if (!full_precision) {
-        // 显示指数部分
-        if (eng_exp < 0) {
-            io_display_put_char(5, '-');
-            eng_exp = -eng_exp;
-        }
-
-        io_display_put_char(6, pick_digit(eng_exp, 10));
-        io_display_put_char(7, pick_digit(eng_exp, 1));
-    }
-
-    io_display_update();
+    return n;
 }
-
-__xdata static char input_buf[8];
-static uint8_t input_len = 0;
-bool input_dot = false;
 
 static float parse_input(void) {
-    float result = 0.0;
-    float factor = 10.0;
-    char *input = input_buf;
-    while (*input) {
-        uint8_t ch = *input;
+    float v = 0.0f;
+    float factor = 10.0f;
+    char *p = mant;
+    while (*p) {
+        uint8_t ch = (uint8_t)*p;
         if (ch & 0x80) {
-            *input &= 0x7f;
+            *p &= 0x7f;
         }
-
-        if (*input >= '0' && *input <= '9') {
+        if (*p >= '0' && *p <= '9') {
             if (factor > 1) {
-                result = result * factor + (*input - '0');
+                v = v * factor + (*p - '0');
             } else {
-                result += (*input - '0') * factor;
-                factor /= 10;
+                v = v + (*p - '0') * factor;
+                factor = factor / 10.0f;
             }
-        } else if (*input == '-') {
-            result = -result;
-        } else { // ignore
-            // return 0;
         }
         if (ch & 0x80) {
             factor = 0.1;
         }
-
-        input++;
+        p++;
     }
-    input_len = 0;
-    input_buf[input_len] = 0;
-    input_dot = false;
-
-    return result;
-}
-
-static float x, y, z, t;
-
-static void shift_stack(void) {
-    y = z;
-    z = t;
-}
-
-static void parse_input_and_push(void) {
-    t = z;
-    z = y;
-    y = x;
-
-    // parse input
-    if (input_len > 0) {
-        x = parse_input();
+    /* 注意：不清空输入缓冲——调用方负责（push_input/binary_op 之后 clear_input()，
+       Fn 长按预览则保持输入不变） */
+    if (in_neg) v = -v;
+    if (exp_mode) {
+        int n = parse_exponent();
+        if (exp_neg) n = -n;
+        v = math_scale10(v, n);
     }
+    return v;
 }
 
-static void push_input_to_x(void) {
-    if (input_len > 0) {
-        parse_input_and_push();
+static void push_input(void) {
+    float v;
+    if (!input_active) return;
+    v = parse_input();
+    clear_input();
+    st = sz;
+    sz = sy;
+    sy = sx;
+    sx = v;
+}
+
+static void push_copy(void) { /* Enter 无输入：复制 X */
+    st = sz;
+    sz = sy;
+    sy = sx;
+}
+
+static void set_error(const char *code) {
+    err_flag = true;
+    clear_input();
+    fmt_str(code);
+    beep();
+}
+
+/* 输入回显：符号位 + 尾数 + [E + 指数符号 + 指数]。
+   最长 13 字符（-1234567 E-123），超过 8 位时**右对齐滚动**：
+   首位恒为符号位，第 2-8 位显示输入的最后 7 个字符——
+   输入焦点永远在右侧，且指数部分始终可见。 */
+static void display_input(void) {
+    char buf[24];
+    uint8_t p = 0, i, len, start;
+    char sign;
+    if (in_neg) buf[p++] = '-';
+    else buf[p++] = ' ';
+    if (mant_len == 0) {
+        buf[p++] = '0';
+    } else {
+        for (i = 0; i < mant_len; i++) buf[p++] = mant[i];
     }
+    if (exp_mode) {
+        buf[p++] = 'E';
+        if (exp_neg) buf[p++] = '-';
+        for (i = 0; i < expo_len; i++) buf[p++] = expo[i];
+    }
+    len = p;
+    sign = buf[0];
+    start = (len > 8) ? (uint8_t)(len - 7) : 1;
+    io_display_clear();
+    io_display_put_char(0, (uint8_t)sign);
+    for (i = start; i < len; i++) {
+        io_display_put_char((uint8_t)(1 + i - start), (uint8_t)buf[i]);
+    }
+    io_display_update();
 }
 
-static void fn_add(void) {
-    push_input_to_x();
-    x = x + y;
-    shift_stack();
+static void refresh(void) {
+    if (err_flag) return;             /* 错误显示保持到下一键 */
+    if (input_active) display_input();
+    else fmt_value(sx);
 }
 
-static void fn_sub(void) {
-    push_input_to_x();
-    x = y - x;
-    shift_stack();
-}
+/* ---------------- 按键动作 ---------------- */
 
-static void fn_mul(void) {
-    push_input_to_x();
-    x = x * y;
-    shift_stack();
-}
-
-static void fn_div(void) {
-    push_input_to_x();
-    if (x == 0) {
-        display_str("E-D0");
-        in_err = 1;
+static void binary_op(int op) { /* 0 +，1 -，2 *，3 / */
+    float r;
+    if (op == 3 && ((input_active && parse_input() == 0.0f) || (!input_active && sx == 0.0f))) {
+        set_error("E-D0");             /* 除零：在入栈之前拦截，栈与输入均清除 */
         return;
     }
-    x = y / x;
-    shift_stack();
+    if (input_active) {
+        /* 输入中：先入栈（X→Y→Z→T，输入值入 X），再与 Y 运算，等价于 Enter 后按运算键 */
+        push_input();
+    }
+    r = (op == 0) ? sy + sx : (op == 1) ? sy - sx :
+        (op == 2) ? sy * sx : sy / sx;
+    if (!math_finite(r)) { set_error("E-0F"); return; }
+    sx = r;                 /* 结果放 X，Y 丢弃（栈下沉） */
+    sy = sz;
+    sz = st;
 }
 
-static void print_float_to_uart(float f) {
-    uart_send_string("\n x = ");
-
-    if (f > FLT_MAX || f < -FLT_MAX) {
-        uart_send_string("E-0F\n");
-        return;
-    }
-
-    if (f == 0.0f) {
-        uart_send_string("0.0\n");
-        return;
-    }
-
-    if (f < 0.0f) {
-        uart_send('-');
-        f = -f;
-    }
-
-    int exp = log10fi(f);
-    // int exp = (int)floorf(log10f(f));
-    f = scale10f(f, exp);
-
-    uart_send('0' + (int)(f));
-    uart_send('.');
-    for (int i = 0; i < 11; i++) {
-        f -= (int)(f);
-        f *= 10;
-        uart_send('0' + (int)(f));
-    }
-    uart_send('\n');
-}
-
-static uint8_t key_id = 0;
-
-typedef void (*fn_t)(void);
-
-static void fn_____(void) {}
-
-#define fn_enter parse_input_and_push
-
-static void fn_digit(void) {
-    uint8_t ch = key_char_map[key_id - 4];
-
-    if (input_len >= 7) return;
-
-    if (ch == '.') {
-        if (input_len == 0) {
-            input_buf[input_len++] = '0';
-            input_buf[input_len] = 0;
+static void handle_digit(uint8_t ch) { /* '0'..'9' */
+    if (exp_mode) {
+        if (expo_len < 3) {
+            expo[expo_len++] = (char)ch;
+            expo[expo_len] = 0;
         }
-
-        if (!input_dot) {
-            input_buf[input_len - 1] |= 0x80;
-            input_dot = true;
-        }
-
         return;
     }
-
-    if (ch != '0' || input_len != 1 || input_buf[0] != '0') {
-        input_buf[input_len++] = ch;
-        input_buf[input_len] = 0;
-    }
-}
-
-#define FN_PAGE_COUNT 2
-#define FN_PAGE_SIZE 20
-
-static uint8_t fn_page = 0;
-static bool power_off = false;
-static unsigned int last_press_time = 0;
-
-#define LONG_PRESS_DELAY 800
-
-static void wait_key_release(void) {
-    while (io_key()) ; // 等待按键释放
-    delay_50ms();
-}
-
-static void fn_fn(void) {
-    while (io_key()) {
-        if (io_millis() - last_press_time > LONG_PRESS_DELAY) {
-            display_value(x, true);
-            wait_key_release();
+    if (mant_digit_count() >= 7) return;
+    if (!has_dot) {              /* 整数部分：前导 0 规则 */
+        if (mant_len == 1 && mant[0] == '0') {
+            if (ch == '0') return;              /* 00 → 0 */
+            mant[0] = (char)ch;                 /* 0 后按非 0：替换 */
+            mant[1] = 0;
+            input_active = true;
             return;
         }
     }
-    fn_page = (fn_page + 1);
-    if (fn_page >= FN_PAGE_COUNT) {
-        fn_page = 0;
+    mant[mant_len++] = (char)ch;
+    mant[mant_len] = 0;
+    input_active = true;
+}
+
+static void handle_dot(void) {
+    if (exp_mode || has_dot) return;
+    if (mant_len == 0) {
+        mant[0] = '0';
+        mant_len = 1;
+        mant[1] = 0;
+    }
+    mant[mant_len - 1] |= 0x80;  /* 小数点标志打在前一位数字上 */
+    has_dot = true;
+    input_active = true;
+}
+
+static void handle_chs(void) {
+    if (input_active) {
+        if (exp_mode) exp_neg = !exp_neg;
+        else in_neg = !in_neg;
+    } else {
+        sx = -sx;
+        if (sx == 0.0f) sx = 0.0f;
     }
 }
 
-static void fn_sqrt(void) {
-    push_input_to_x();
-    x = tm_sqrtf(x);
-}
-
-static void fn_sin(void) {
-    push_input_to_x();
-    x = tm_sinf(x);
-}
-
-static void fn_ee(void) {
-    push_input_to_x();
-    x = scale10f(y, -(int)(x+0.5f));
-    // x = y * tm_exp(x * 2.302585092994046f);
-    // x = y * powf(10.0, x);
-    shift_stack();
-}
-
-static void fn_bs(void) {
-    while (io_key()) {
-        if (io_millis() - last_press_time > LONG_PRESS_DELAY) {
-            display_str("0FF");
-            io_display_update();
-            power_off = true;
-            return;
-        }
+static void handle_ee(void) {
+    if (input_active && !exp_mode) {
+        exp_mode = true;
+        expo_len = 0;
+        expo[0] = 0;
+        exp_neg = false;
     }
+}
 
-    if (input_len > 0) {
-        uint8_t i = input_len - 1;
-        if (input_buf[i] & 0x80) {
-            input_buf[i] &= 0x7f;
-            input_dot = false;
+static void handle_del(void) {
+    if (exp_mode) {
+        if (expo_len > 0) {
+            expo_len--;
+            expo[expo_len] = 0;
+            if (expo_len == 0) {
+                exp_mode = false;
+                exp_neg = false;
+            }
         } else {
-            input_buf[i] = 0;
-            input_len = i;
+            exp_mode = false;
+            exp_neg = false;
+        }
+    } else if (mant_len > 0) {
+        uint8_t i = mant_len - 1;
+        if (mant[i] & 0x80) {
+            mant[i] &= 0x7f;
+            has_dot = false;
+        } else {
+            mant_len = i;
+            mant[mant_len] = 0;
+            if (mant_len == 0) input_active = false;
         }
     }
 }
 
-static void fn_chs(void) {
-    push_input_to_x();
-    x = -x;
+/* Fn：长按（≥ LONG_PRESS_MS）期间显示 7 位有效数字（隐藏指数），松开后恢复；
+   短按则切页。长按期间显示的是 X 的值（输入中则为正在输入的值）。 */
+static void handle_fn(void) {
+    unsigned int press_start = io_millis();
+    bool held = false;
+    while (io_key()) {
+        if (!held && io_millis() - press_start >= LONG_PRESS_MS) {
+            held = true;
+            if (input_active) fmt_value_full(parse_input());
+            else if (!err_flag) fmt_value_full(sx);
+        }
+    }
+    wait_ms(20);                          /* 去抖 */
+    if (held) {
+        refresh();                        /* 恢复正常显示模式 */
+        return;
+    }
+    page = (uint8_t)((page + 1) % 3);
+    fmt_str(page == 0 ? "F0" : (page == 1 ? "F1" : "F2"));
+    wait_ms(300);
+    refresh();
 }
 
-static const fn_t prog_map[] = {
-    fn_fn,      fn_ee,      fn_chs,     fn_bs,
-    fn_digit,   fn_digit,   fn_digit,   fn_div,
-    fn_digit,   fn_digit,   fn_digit,   fn_mul,
-    fn_digit,   fn_digit,   fn_digit,   fn_sub,
-    fn_digit,   fn_digit,   fn_enter,   fn_add,
+static void do_s4(void) { /* S4 短按：MVP 仅 Page 0 的 DEL */
+    if (page == 0) handle_del();
+    else beep();
+}
 
-    fn_fn,      fn_sin,     fn_____,    fn_div,
-    fn_____,    fn_sqrt,    fn_____,    fn_mul,
-    fn_____,    fn_____,    fn_____,    fn_sub,
-    fn_____,    fn_____,    fn_____,    fn_add,
-    fn_____,    fn_____,    fn_____,    fn_____
+static const uint8_t digit_for_key[20] = {
+    0, 0, 0, 0, '7', '8', '9', 0,
+    '4', '5', '6', 0, '1', '2', '3', 0,
+    '0', 0, 0, 0
 };
 
-static uint8_t get_fn_id(uint8_t key_id) {
-    return fn_page * FN_PAGE_SIZE + key_id;
+static int8_t get_first_key_index(uint32_t key) {
+    int8_t i;
+    for (i = 0; i < 32; i++) {
+        if (key & (1UL << i)) return i;
+    }
+    return -1;
 }
 
-// 主函数
+static void handle_key(uint8_t key_id) {
+    if (key_id >= 20) return;
+    if (err_flag) err_flag = false;
+    if (key_id == 0) {          /* Fn：切页（MVP 仅 Page 0 有功能） */
+        handle_fn();
+        return;
+    }
+    if (page != 0) {            /* Fn 页 1/2 尚未实现 */
+        beep();
+        return;
+    }
+    switch (key_id) {
+        case 1: handle_ee(); break;
+        case 2: handle_chs(); break;    /* +/- */
+        case 3: break;          /* S4 由释放沿处理（do_s4） */
+        case 4: case 5: case 6:
+        case 8: case 9: case 10:
+        case 12: case 13: case 14:
+        case 16: handle_digit(digit_for_key[key_id]); break;
+        case 7: binary_op(3); break;   /* ÷ */
+        case 11: binary_op(2); break;  /* × */
+        case 15: binary_op(1); break;  /* − */
+        case 17: handle_dot(); break;
+        case 18:
+            if (input_active) push_input();
+            else push_copy();
+            break;
+        case 19: binary_op(0); break;  /* + */
+        default: break;
+    }
+    refresh();
+}
+
+/* ---------------- 主循环 ---------------- */
+/* 与原版相同的阻塞式按键模型（硬件已验证）：等按下 → 处理 → 等释放。
+   S4 按住期间计时，≥ LONG_PRESS_MS 显示 0FF 并关机；短按则在释放时执行。 */
+static void power_off(void) {
+    io_power_on(false);
+    for (;;) { }
+}
+
 void main(void) {
-    uart_init();
+    unsigned int press_start;
+
     io_init();
     io_enable_interrupts();
-
-    delay_100ms();
-
-    // // 稳定后再保持电源接通
-    // io_power_on(true);
-
-    uart_send_string("=== STC8G Calculator ===\n");
-    uart_send_string("> ");
-
     io_display_update();
+    wait_ms(100);
+
     io_display_brightness(3);
     io_display_on(true);
 
-    x = y = z = t = 0.0f;
+    sx = sy = sz = st = 0.0f;
+    page = 0;
+    err_flag = false;
+    clear_input();
+    fmt_value(sx);
 
-    input_len = 0;
-    input_buf[input_len] = 0;
-    input_dot = false;
-
-    power_off = false;
-
-    display_value(x, false);
-
-    wait_key_release();
-    last_press_time = io_millis();
+    /* 上电时开机键仍被按下：等松开再进入主循环 */
+    while (io_key() != 0) { }
 
     for (;;) {
         uint32_t key;
-        while ((key = io_key()) == 0) { // 等待按键按下
-            // 如果超时则关机
-            if (io_millis() - last_press_time > 30000) {
-                io_power_on(false);
-            }
+        int8_t first;
+        unsigned int last_press = io_millis();
+
+        while ((key = io_key()) == 0) {           /* 等待按键按下 */
+            if (io_millis() - last_press > IDLE_MS) power_off();
         }
 
-        last_press_time = io_millis();
-
-        key_id = get_first_key_index(key);
-        uint8_t fn_id = get_fn_id(key_id);
-
-        prog_map[fn_id]();
-
-        if (!power_off) {
-            if (in_err) {
-                in_err = 0;
-            } else if (input_len > 0) {
-                display_str(input_buf);
-            } else {
-                io_display_on(false);
-                delay_50ms();
-
-                display_value(x, false);
-                io_display_on(true);
-
-                print_float_to_uart(x);
-            }
+        first = get_first_key_index(key);
+        if (first < 0 || first >= 20) {           /* 不应发生，防御 */
+            while (io_key()) { }
+            continue;
         }
 
-        wait_key_release();
-
-        if (power_off) {
-            delay_100ms();
-
-            io_power_on(false);
+        if (first == 3) {                         /* S4：长按关机 / 短按 DEL */
+            press_start = io_millis();
+            while (io_key()) {
+                if (io_millis() - press_start >= LONG_PRESS_MS) {
+                    fmt_str("0FF");               /* O 与 0 同段码 */
+                    wait_ms(400);
+                    power_off();
+                }
+            }
+            wait_ms(20);                          /* 去抖 */
+            if (err_flag) err_flag = false;
+            do_s4();
+            refresh();
+        } else {
+            handle_key((uint8_t)first);
+            while (io_key()) { }                  /* 等待按键释放 */
+            wait_ms(20);
         }
     }
 }

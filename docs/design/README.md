@@ -1,0 +1,15 @@
+# 新固件设计文档
+
+新实现的设计过程记录。硬件依据：`../HARDWARE.md`（含电路图
+`../schematic.jpg` 核对结果）。设计全部完成后统一 review，
+通过后再编码。
+
+| 文档 | 主题 | 状态 |
+|---|---|---|
+| [01-numerics.md](01-numerics.md) | 数值表示与运算（7 位有效数字：SDCC `float` + 手写超越函数、输入/显示、基本运算、精度与 Flash 预算） | 草稿（7 位版），待评审：由 28 位自研表示改为 `float`（用户决定 7 位有效数字） |
+| [02-operations-and-keyboard.md](02-operations-and-keyboard.md) | 支持的操作集与键盘布局（主页面 + 2 个 Fn 页、右列恒定、S4 三用、输入与电源规则） | 草稿，待评审 |
+| （待写） | RPN 栈与主循环（栈语义、Fn 页、错误处理、电源管理） | 未开始 |
+| （待写） | 构建与验证（工具链选项、测试向量、Flash/RAM 预算复核） | 未开始 |
+
+原固件源码已冻结备份于 `../../archive/original-firmware-1788242/`
+（git 标签 `original-firmware`），设计阶段不以其代码为依据。

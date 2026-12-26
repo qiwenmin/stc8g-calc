@@ -22,5 +22,7 @@ uint32_t io_key(void);
 
 void io_power_on(bool on);
 
+void io_buzzer(bool on);
+
 unsigned int io_millis(void);
 void timer2_isr(void) __interrupt (12);

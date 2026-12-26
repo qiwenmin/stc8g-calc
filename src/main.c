@@ -26,10 +26,11 @@ static bool exp_neg;
 static bool exp_mode;
 static bool input_active;
 
-#define FW_VER 27            /* 开机显示 b12，每次改固件递增，用于确认烧录版本 */
+#define FW_VER 28            /* 开机右上角显示 "b28" 0.6 s；每次改固件递增，用于确认烧录版本 */
 #define NO_DOT 0xFF
 #define LONG_PRESS_MS 800
-#define IDLE_MS 30000
+#define IDLE_MS 60000            /* 空闲 60 s 关机；io_millis 为 16 位（65.5 s 回绕），
+                                  无符号减法在回绕时仍正确，但阈值不能超过 65535 */
 
 static void wait_ms(unsigned int ms) {
     unsigned int start = io_millis();

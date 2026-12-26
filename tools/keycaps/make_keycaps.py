@@ -107,27 +107,41 @@ def _rich_width(text, font, size):
     return w
 
 
+# DejaVu Sans Bold 字形度量（从 TTF 读取，单位 em）
+SQRT_TOP = 0.837       # √ 字形顶 yMax
+SQRT_RIGHT = 0.669     # √ 字形右边界（advance 0.667）
+SQRT_ADV = 0.667       # √ advance
+CAP_H = 0.742          # 大写字母高度（O 的 yMax）
+
+
 def draw_sqrt_bar(c, text, font, size, left, baseline, stroke_color=(0, 0, 0)):
-    """在 √ 之后的内容上方画横线，与根号钩顶齐平。left 为 text 左边缘 x。"""
+    """在 √ 之后的内容上方画横线：高度 = √ 字形顶（0.837 em），
+    左端从 √ 字形右上角起，右端到内容末尾。left 为 text 左边缘 x。"""
     if '√' not in text:
         return
-    idx = text.index('√')
-    # 按字符扫描，找到 √ 在 token 流中的位置，分别量 √ 之前与之后（含 √ 本身在 before）
-    before, after, seen = "", "", False
+    x_cursor = left
+    after_w = 0.0
+    found = False
     for seg, sup in _rich_tokens(text):
-        if '√' in seg:
+        sz = size * SUP_SCALE if sup else size
+        if not found and '√' in seg:
             k = seg.index('√')
-            before += seg[:k + 1]; after += seg[k + 1:]; seen = True
-        elif not seen:
-            before += seg
+            x_cursor += pdfmetrics.stringWidth(seg[:k], font, sz) + SQRT_ADV * sz
+            after_w += pdfmetrics.stringWidth(seg[k + 1:], font, sz)
+            found = True
+        elif not found:
+            x_cursor += pdfmetrics.stringWidth(seg, font, sz)
         else:
-            after += seg
-    w_before = _rich_width(before, font, size)
-    w_rest = _rich_width(after, font, size)
-    line_y = baseline + size * 0.76
-    x0_ = left + w_before - size * 0.17
-    x1_ = left + w_before + w_rest + size * 0.03
-    c.setLineWidth(size * 0.085)
+            after_w += pdfmetrics.stringWidth(seg, font, sz)
+    if not found:
+        return
+    lw = size * 0.082                     # ≈ 根号笔画粗细
+    # 横线以中心线定位：让横线的上边缘与钩顶齐平（下移半个线宽）
+    line_y = baseline + SQRT_TOP * size - lw / 2
+    # 左端：根号右上角向左回退到字形右边界，再略压入笔画使融合
+    x0_ = x_cursor - (SQRT_ADV - SQRT_RIGHT) * size - size * 0.03
+    x1_ = x_cursor + after_w + size * 0.04
+    c.setLineWidth(lw)
     c.setStrokeColorRGB(*stroke_color)
     c.line(x0_, line_y, x1_, line_y)
 
@@ -161,9 +175,9 @@ def draw_key(c, x, y, main, scale, fn1, fn2):
     # 三行垂直布局：F2（上）/ F0（中）/ F1（下），各占固定区域（9 mm 高）：
     #   [0.0, 2.3] 下小字区   [2.3, 6.6] 主字区   [6.6, 9.0] 上小字区
     # 基线位置按字号和 cap 高（DejaVu ≈ 0.74 em）居中于各自区域
-    dn_y = y + (2.3 * mm - sub * 0.74) / 2
-    cy = y + 2.3 * mm + (4.3 * mm - size * 0.74) / 2
-    up_y = y + 6.6 * mm + (2.4 * mm - sub * 0.74) / 2
+    dn_y = y + (2.3 * mm - sub * CAP_H) / 2
+    cy = y + 2.3 * mm + (4.3 * mm - size * CAP_H) / 2
+    up_y = y + 6.6 * mm + (2.4 * mm - sub * CAP_H) / 2
 
     # F0 主功能
     col = WHITE if invert else (0, 0, 0)

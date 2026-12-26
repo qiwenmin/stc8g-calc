@@ -95,7 +95,7 @@
 
 <span class="stack">T<br>Z<br>Y<br>X ← 屏幕</span>
 
-<p>按 <kbd>Enter</kbd> 把数字送入 X，原来的 X、Y、Z 各下移一位。按运算键时，Y 和 X 参与运算，结果放回 X，Z、T 落下补位。</p>
+<p>按 <kbd>Enter</kbd> 把数字送入 X，原来的 X、Y、Z 各上移一位（原 X 到 Y，原 Y 到 Z，原 Z 到 T）。按运算键时，Y 和 X 参与运算，结果放回 X，Z、T 各下移一位补位（原 Z 到 Y，原 T 到 Z）。</p>
 
 <div class="example">
   <b>(12 + 3) × 7</b>
@@ -287,8 +287,8 @@
 <table>
   <tr><th>键</th><th>名称</th><th>效果</th></tr>
   <tr><td><kbd>EE</kbd></td><td>⇄</td><td>交换 X 和 Y</td></tr>
-  <tr><td><kbd>±</kbd></td><td>DROP</td><td>丢掉 X，下面的数上移</td></tr>
-  <tr><td><kbd>ON/←</kbd></td><td>ROLL</td><td>栈滚动，X 落到底部，Y/Z/T 上移</td></tr>
+  <tr><td><kbd>±</kbd></td><td>DROP</td><td>丢掉 X，Y 到 X，Z 到 Y，T 到 Z，T 清零</td></tr>
+  <tr><td><kbd>ON/←</kbd></td><td>ROLL</td><td>栈滚动：X 到 T，Y 到 X，Z 到 Y，T 到 Z</td></tr>
   <tr><td><kbd>7</kbd></td><td>CLX</td><td>X 清零，其他不变</td></tr>
   <tr><td><kbd>8</kbd></td><td>CLST</td><td>整个栈清零</td></tr>
   <tr><td><kbd>9</kbd></td><td>INT</td><td>X 取整数部分</td></tr>

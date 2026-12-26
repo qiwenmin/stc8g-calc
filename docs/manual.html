@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STC8G RPN 计算器使用手册</title>
+<style>
+  :root {
+    --fg: #1a1a1a; --muted: #555; --line: #ddd; --bg: #fff; --soft: #f5f6f8;
+    --key-bg: #eee; --key-bd: #999; --fn-bg: #111; --fn-fg: #fff;
+    --disp-bg: #0e1a12; --disp-fg: #7dffb0; --accent: #0b5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.65 -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 20px 80px; }
+  h1 { font-size: 1.9em; margin: 0 0 4px; }
+  h2 { font-size: 1.45em; margin: 2.2em 0 .6em; padding-bottom: .3em; border-bottom: 2px solid var(--accent); }
+  h3 { font-size: 1.15em; margin: 1.6em 0 .5em; }
+  p { margin: .6em 0; }
+  .sub { color: var(--muted); margin-bottom: 1.5em; }
+  code, kbd { font-family: "SF Mono", Menlo, Consolas, monospace; }
+  kbd { display: inline-block; min-width: 1.7em; padding: 1px 6px; text-align: center; background: var(--key-bg); border: 1px solid var(--key-bd); border-bottom-width: 2px; border-radius: 4px; font-size: .92em; line-height: 1.5; }
+  kbd.fn { background: var(--fn-bg); color: var(--fn-fg); border-color: #000; }
+  .disp { display: inline-block; padding: 1px 8px; background: var(--disp-bg); color: var(--disp-fg); border-radius: 4px; font-family: "SF Mono", Menlo, Consolas, monospace; font-size: .95em; letter-spacing: .05em; white-space: pre; }
+  table { border-collapse: collapse; width: 100%; margin: .8em 0 1.2em; font-size: .95em; }
+  th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  .kbd-table td:nth-child(n+2) { white-space: nowrap; }
+  .note, .warn, .tip { padding: 10px 14px; margin: 1em 0; border-left: 4px solid var(--accent); background: var(--soft); border-radius: 0 4px 4px 0; }
+  .warn { border-left-color: #c33; }
+  .tip { border-left-color: #06c; }
+  .note b, .warn b, .tip b { display: block; margin-bottom: 2px; }
+  .stack { font-family: Menlo, Consolas, monospace; background: var(--soft); padding: 8px 12px; border-radius: 4px; display: inline-block; margin: .3em 0; }
+  .toc { background: var(--soft); padding: 12px 20px; border-radius: 6px; margin: 1.2em 0; }
+  .toc ol { margin: .3em 0; padding-left: 1.4em; }
+  .toc a { color: var(--accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .toc li { margin: .15em 0; }
+  .example { margin: .5em 0 1em; padding: 8px 12px; background: var(--soft); border-radius: 4px; }
+  .example .keys { color: var(--muted); font-size: .93em; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; max-width: 340px; margin: .8em 0 1.2em; }
+  .grid div { border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; text-align: center; font-size: .9em; line-height: 1.3; min-height: 3.2em; }
+  .grid .fn { background: var(--fn-bg); color: var(--fn-fg); }
+  .grid .f0 { font-weight: 700; font-size: 1.05em; }
+  .grid .fx { color: var(--muted); font-size: .8em; }
+  .grid .empty { border-style: dashed; color: #bbb; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>STC8G RPN 计算器使用手册</h1>
+<p class="sub">适用固件 b28 及以后 · 8 位数码管 · 20 键 · RPN（逆波兰）输入</p>
+
+<div class="toc">
+  <b>目录</b>
+  <ol>
+    <li><a href="#quick">快速入门</a></li>
+    <li><a href="#rpn">RPN 是什么</a></li>
+    <li><a href="#keys">键盘布局</a></li>
+    <li><a href="#display">读懂显示屏</a></li>
+    <li><a href="#input">输入数字</a></li>
+    <li><a href="#basic">四则运算与栈</a></li>
+    <li><a href="#fn">Fn 键与函数页</a></li>
+    <li><a href="#func">函数详解</a></li>
+    <li><a href="#stack-ops">栈操作</a></li>
+    <li><a href="#power">电源与关机</a></li>
+    <li><a href="#errors">错误信息</a></li>
+    <li><a href="#limits">精度与限制</a></li>
+    <li><a href="#examples">综合示例</a></li>
+  </ol>
+</div>
+
+<!-- ===================================================== -->
+<h2 id="quick">1. 快速入门</h2>
+
+<p>这是一台 <b>RPN 计算器</b>。和普通计算器最大的区别：<b>先输入数字，再按运算键</b>，没有 <kbd>=</kbd>，也没有括号。</p>
+
+<div class="example">
+  <b>算 3 + 5</b><br>
+  <span class="keys">按键：</span> <kbd>3</kbd> <kbd>Enter</kbd> <kbd>5</kbd> <kbd>+</kbd><br>
+  <span class="keys">显示：</span> <span class="disp"> 8.000 00</span>
+</div>
+
+<p>数字之间用 <kbd>Enter</kbd> 分隔，最后一个数字输完直接按运算键。就这么简单。</p>
+
+<div class="tip"><b>三件事先记住</b>
+<ol style="margin:.3em 0 0">
+  <li><kbd>Enter</kbd> 用来分隔两个数字</li>
+  <li>右上角 <kbd>ON/←</kbd> 短按是退格，长按约 1 秒是关机</li>
+  <li>所有函数都在 <kbd class="fn">Fn</kbd> 后面：<kbd class="fn">Fn</kbd> <kbd>7</kbd> 就是 sin</li>
+</ol></div>
+
+<!-- ===================================================== -->
+<h2 id="rpn">2. RPN 是什么</h2>
+
+<p>计算器内部有 4 个寄存器叠成一摞，叫<b>栈</b>，从上到下叫 X、Y、Z、T。屏幕上显示的永远是 X。</p>
+
+<span class="stack">T<br>Z<br>Y<br>X  ← 屏幕</span>
+
+<p>输入数字后按 <kbd>Enter</kbd>，数字进入 X，原来的 X、Y、Z 往下挤一位。按运算键（如 <kbd>+</kbd>）时，<b>Y 和 X 做运算，结果放回 X</b>，上面的 Z、T 落下来补位。</p>
+
+<div class="example">
+  <b>算 (12 + 3) × 7</b>
+  <table style="margin:.4em 0">
+    <tr><th>按键</th><th>栈（X Y Z）</th><th>说明</th></tr>
+    <tr><td><kbd>1</kbd><kbd>2</kbd> <kbd>Enter</kbd></td><td>12 &nbsp;0 &nbsp;0</td><td>12 入栈</td></tr>
+    <tr><td><kbd>3</kbd> <kbd>+</kbd></td><td>15 &nbsp;0 &nbsp;0</td><td>12 + 3</td></tr>
+    <tr><td><kbd>7</kbd> <kbd>×</kbd></td><td>105 &nbsp;0 &nbsp;0</td><td>15 × 7</td></tr>
+  </table>
+  显示 <span class="disp"> 105.0 00</span>
+</div>
+
+<p>RPN 的好处是<b>不需要括号</b>，运算顺序由你按键的顺序决定，中间结果随时可见。</p>
+
+<!-- ===================================================== -->
+<h2 id="keys">3. 键盘布局</h2>
+
+<p>每个键有<b>三个功能</b>，分布在上、中、下三个位置：</p>
+<ul>
+  <li><b>中间大字</b>：主页面功能，直接按</li>
+  <li><b>下方小字</b>：Fn 页 1 功能，先按一次 <kbd class="fn">Fn</kbd></li>
+  <li><b>上方小字</b>：Fn 页 2 功能，先按两次 <kbd class="fn">Fn</kbd></li>
+</ul>
+
+<h3>主页面</h3>
+<div class="grid">
+  <div class="fn">Fn</div><div class="f0">EE</div><div class="f0">±</div><div class="f0">ON/←</div>
+  <div class="f0">7</div><div class="f0">8</div><div class="f0">9</div><div class="f0">÷</div>
+  <div class="f0">4</div><div class="f0">5</div><div class="f0">6</div><div class="f0">×</div>
+  <div class="f0">1</div><div class="f0">2</div><div class="f0">3</div><div class="f0">−</div>
+  <div class="f0">0</div><div class="f0">.</div><div class="f0">⏎</div><div class="f0">+</div>
+</div>
+
+<h3>Fn 页 1（按 <kbd class="fn">Fn</kbd> 一次）</h3>
+<div class="grid">
+  <div class="fn">Fn</div><div>π</div><div>e</div><div>C</div>
+  <div>sin</div><div>cos</div><div>tan</div><div>DRG</div>
+  <div>sin⁻¹</div><div>cos⁻¹</div><div>tan⁻¹</div><div>1/x</div>
+  <div>x²</div><div>eˣ</div><div>10ˣ</div><div>xʸ</div>
+  <div>√x</div><div>ln</div><div>log</div><div>ʸ√x</div>
+</div>
+
+<h3>Fn 页 2（按 <kbd class="fn">Fn</kbd> 两次）</h3>
+<div class="grid">
+  <div class="fn">Fn</div><div>⇄</div><div>DROP</div><div>ROLL</div>
+  <div>CLX</div><div>CLST</div><div>INT</div><div>FRAC</div>
+  <div>ABS</div><div>x!</div><div class="empty">—</div><div class="empty">—</div>
+  <div class="empty">—</div><div class="empty">—</div><div class="empty">—</div><div class="empty">—</div>
+  <div class="empty">—</div><div class="empty">—</div><div class="empty">—</div><div class="empty">—</div>
+</div>
+<p style="color:var(--muted); font-size:.9em">虚线格为预留位，按下会蜂鸣，无功能。</p>
+
+<!-- ===================================================== -->
+<h2 id="display">4. 读懂显示屏</h2>
+
+<p>8 位数码管固定分成四段：</p>
+
+<span class="disp">-1.234-05</span>
+
+<table>
+  <tr><th>位</th><th>含义</th><th>说明</th></tr>
+  <tr><td>第 1 位</td><td>符号</td><td>负数显示 <code>-</code>，正数留空</td></tr>
+  <tr><td>第 2–5 位</td><td>4 位有效数字</td><td>小数点位置随数值大小变化</td></tr>
+  <tr><td>第 6 位</td><td>指数符号</td><td>负指数显示 <code>-</code></td></tr>
+  <tr><td>第 7–8 位</td><td>指数</td><td>固定两位，总是 3 的倍数</td></tr>
+</table>
+
+<p>指数是 3 的倍数（工程计数法），例如：</p>
+<table>
+  <tr><th>数值</th><th>显示</th></tr>
+  <tr><td>0</td><td><span class="disp"> 0.000 00</span></td></tr>
+  <tr><td>123456</td><td><span class="disp"> 123.5 03</span></td></tr>
+  <tr><td>−0.0012345</td><td><span class="disp">-1.234-03</span></td></tr>
+  <tr><td>1.3 × 10¹²</td><td><span class="disp"> 1.300 12</span></td></tr>
+</table>
+
+<h3>长按 Fn 看全精度</h3>
+<p>按住 <kbd class="fn">Fn</kbd> 不放，屏幕临时显示 <b>7 位有效数字</b>（隐藏指数）；松开恢复。输入过程中也可以用，看到的是正在输入的值。</p>
+<p class="example">显示 <span class="disp"> 123.5 03</span> 时长按 Fn → <span class="disp"> 123.4560</span></p>
+
+<!-- ===================================================== -->
+<h2 id="input">5. 输入数字</h2>
+
+<h3>基本输入</h3>
+<p>最多输入 <b>7 位有效数字</b>（前导 0 不计），多按的数字被忽略。小数点只能按一次。</p>
+
+<h3>负数：±</h3>
+<p>输入过程中按 <kbd>±</kbd> 切换正在输入数字的符号。没有在输入时按 <kbd>±</kbd>，把 X 取反。</p>
+
+<h3>退格：ON/←</h3>
+<p>短按 <kbd>ON/←</kbd> 删除最后输入的一个字符（数字或小数点）。没有输入时无操作。</p>
+
+<h3>科学计数法：EE</h3>
+<p>输入数字后按 <kbd>EE</kbd>，接着输入指数（最多 3 位，可用 <kbd>±</kbd> 加负号），然后 <kbd>Enter</kbd> 或运算键。</p>
+<div class="example">
+  <b>输入 6.022 × 10²³</b><br>
+  <kbd>6</kbd><kbd>.</kbd><kbd>0</kbd><kbd>2</kbd><kbd>2</kbd> <kbd>EE</kbd> <kbd>2</kbd><kbd>3</kbd> <kbd>Enter</kbd><br>
+  <span class="disp"> 6.022 23</span>
+</div>
+
+<h3>清除输入：C</h3>
+<p><kbd class="fn">Fn</kbd> <kbd>ON/←</kbd> 清除整个正在输入的数字，栈不变。</p>
+
+<!-- ===================================================== -->
+<h2 id="basic">6. 四则运算与栈</h2>
+
+<table>
+  <tr><th>键</th><th>说明</th></tr>
+  <tr><td><kbd>+</kbd> <kbd>−</kbd> <kbd>×</kbd> <kbd>÷</kbd></td><td>Y ∘ X → X。正在输入时，先自动入栈再运算</td></tr>
+  <tr><td><kbd>Enter</kbd></td><td>把输入的数字入栈。没在输入时按，复制一份 X（X→Y）</td></tr>
+</table>
+
+<p><b>连续运算</b>：结果留在 X，可以直接接着算。</p>
+<div class="example">
+  <b>25 的平方根再加 1</b><br>
+  <kbd>2</kbd><kbd>5</kbd> <kbd class="fn">Fn</kbd><kbd>0</kbd>(√x) <kbd>1</kbd> <kbd>+</kbd> → <span class="disp"> 6.000 00</span>
+</div>
+
+<p><b>重复运算</b>：由于 Z、T 会落下来，可以快速重复同一个数。</p>
+<div class="example">
+  <b>2 + 2 + 2</b><br>
+  <kbd>2</kbd> <kbd>Enter</kbd> <kbd>2</kbd> <kbd>+</kbd> → <span class="disp"> 4.000 00</span><br>
+  再 <kbd>+</kbd> → <span class="disp"> 4.000 00</span> （Y 是 0，因为 2 Enter 2 + 后 Y 变成了原来的 Z = 0）
+</div>
+
+<!-- ===================================================== -->
+<h2 id="fn">7. Fn 键与函数页</h2>
+
+<p><kbd class="fn">Fn</kbd> 是<b>一次性前缀键</b>，像打字上的 Shift：</p>
+<ol>
+  <li>按一下 <kbd class="fn">Fn</kbd>，屏幕显示 <span class="disp">F1      </span>，表示"下一个键用 Fn 页 1 功能"</li>
+  <li>按两下，显示 <span class="disp">F2      </span>，下一个键用 Fn 页 2 功能</li>
+  <li>再按一下回到主页面（不显示提示）</li>
+</ol>
+<p>按下任意功能键后<b>自动回到主页面</b>。所以要连续用两个函数，每次都要先按 <kbd class="fn">Fn</kbd>。</p>
+
+<div class="example">
+  <b>sin(30°)</b><br>
+  <kbd>3</kbd><kbd>0</kbd> <kbd class="fn">Fn</kbd> <kbd>7</kbd>(sin) → <span class="disp"> 500.0-03</span>
+</div>
+
+<div class="note"><b>Fn 长按不是切页</b>
+长按 <kbd class="fn">Fn</kbd>（约 0.8 秒）是"全精度预览"（见 §4），不会切换页面。</div>
+
+<!-- ===================================================== -->
+<h2 id="func">8. 函数详解</h2>
+
+<h3>一元函数（作用在 X 上）</h3>
+<table>
+  <tr><th>按键</th><th>功能</th><th>按键</th><th>功能</th></tr>
+  <tr><td><kbd class="fn">Fn</kbd><kbd>0</kbd> √x</td><td>平方根</td><td><kbd class="fn">Fn</kbd><kbd>.</kbd> ln</td><td>自然对数</td></tr>
+  <tr><td><kbd class="fn">Fn</kbd><kbd>1</kbd> x²</td><td>平方</td><td><kbd class="fn">Fn</kbd><kbd>⏎</kbd> log</td><td>常用对数（以 10 为底）</td></tr>
+  <tr><td><kbd class="fn">Fn</kbd><kbd>2</kbd> eˣ</td><td>指数 eˣ</td><td><kbd class="fn">Fn</kbd><kbd>3</kbd> 10ˣ</td><td>10 的 x 次方</td></tr>
+  <tr><td><kbd class="fn">Fn</kbd><kbd>9</kbd> 1/x</td><td>倒数</td><td><kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>5</kbd> x!</td><td>阶乘（非负整数）</td></tr>
+  <tr><td><kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>4</kbd> ABS</td><td>绝对值</td><td></td><td></td></tr>
+</table>
+<p>正在输入时按一元函数，输入值先入栈再运算，结果放回 X。</p>
+
+<h3>三角函数</h3>
+<table>
+  <tr><th>按键</th><th>功能</th></tr>
+  <tr><td><kbd class="fn">Fn</kbd><kbd>7</kbd> / <kbd>8</kbd> / <kbd>9</kbd></td><td>sin / cos / tan</td></tr>
+  <tr><td><kbd class="fn">Fn</kbd><kbd>4</kbd> / <kbd>5</kbd> / <kbd>6</kbd></td><td>sin⁻¹ / cos⁻¹ / tan⁻¹（结果以当前角度单位显示）</td></tr>
+  <tr><td><kbd class="fn">Fn</kbd><kbd>÷</kbd> DRG</td><td>切换角度单位，循环 DEG → RAD → GRAD → DEG</td></tr>
+</table>
+<p>按 <kbd class="fn">Fn</kbd><kbd>÷</kbd> 时屏幕显示当前单位约 0.6 秒：<span class="disp">DEG</span>、<span class="disp">RAD</span> 或 <span class="disp">GRAD</span>。开机默认 DEG（角度）。</p>
+<p>tan 在 90°（或 π/2、100 gon）的奇数倍处报 <code>E-D0</code>。sin⁻¹/cos⁻¹ 的输入必须在 −1 到 1 之间。</p>
+
+<h3>二元函数（用 Y 和 X）</h3>
+<table>
+  <tr><th>按键</th><th>计算</th><th>示例</th></tr>
+  <tr><td><kbd class="fn">Fn</kbd><kbd>−</kbd> xʸ</td><td>Y 的 X 次方</td><td><kbd>2</kbd><kbd>Enter</kbd><kbd>3</kbd> → <span class="disp"> 8.000 00</span></td></tr>
+  <tr><td><kbd class="fn">Fn</kbd><kbd>+</kbd> ʸ√x</td><td>Y 的 X 次方根</td><td><kbd>2</kbd><kbd>7</kbd><kbd>Enter</kbd><kbd>3</kbd> → <span class="disp"> 3.000 00</span></td></tr>
+</table>
+<p><b>先输入的数是 Y，后输入的是 X</b>。所以 xʸ 是"先输入底数，Enter，再输入指数"；ʸ√x 是"先输入被开方数，Enter，再输入根次"。</p>
+<p>xʸ 的底数为负时指数必须是整数，否则报 <code>E-B0</code>。ʸ√x 的被开方数为负时根次必须是奇整数。</p>
+
+<h3>常数</h3>
+<p><kbd class="fn">Fn</kbd><kbd>EE</kbd> 输入 π（3.14159…），<kbd class="fn">Fn</kbd><kbd>±</kbd> 输入 e（2.71828…）。它们像普通数字一样入栈。</p>
+<div class="example">
+  <b>圆面积，半径 5</b><br>
+  <kbd>5</kbd> <kbd>Enter</kbd> <kbd class="fn">Fn</kbd><kbd>EE</kbd>(π) <kbd>×</kbd> <kbd class="fn">Fn</kbd><kbd>1</kbd>(x²) → <span class="disp"> 78.54 00</span>
+</div>
+
+<!-- ===================================================== -->
+<h2 id="stack-ops">9. 栈操作</h2>
+
+<p>都在 Fn 页 2，先按 <kbd class="fn">Fn</kbd> 两次。</p>
+<table>
+  <tr><th>键</th><th>名称</th><th>效果</th></tr>
+  <tr><td><kbd>EE</kbd></td><td>⇄</td><td>交换 X 和 Y</td></tr>
+  <tr><td><kbd>±</kbd></td><td>DROP</td><td>丢掉 X，下面的数上移</td></tr>
+  <tr><td><kbd>ON/←</kbd></td><td>ROLL</td><td>栈滚动：X 落到底部，Y/Z/T 上移</td></tr>
+  <tr><td><kbd>7</kbd></td><td>CLX</td><td>X 清零，其他不变</td></tr>
+  <tr><td><kbd>8</kbd></td><td>CLST</td><td>整个栈清零</td></tr>
+  <tr><td><kbd>9</kbd></td><td>INT</td><td>X 取整数部分</td></tr>
+  <tr><td><kbd>÷</kbd></td><td>FRAC</td><td>X 取小数部分</td></tr>
+</table>
+
+<div class="example">
+  <b>⇄ 的用法</b>：算 2 ÷ 8 但输反了（8 Enter 2）<br>
+  <kbd>8</kbd><kbd>Enter</kbd><kbd>2</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>EE</kbd>(⇄) <kbd>÷</kbd> → <span class="disp"> 250.0-03</span> （= 0.25）
+</div>
+
+<!-- ===================================================== -->
+<h2 id="power">10. 电源与关机</h2>
+
+<table>
+  <tr><th>操作</th><th>效果</th></tr>
+  <tr><td>关机状态按 <kbd>ON/←</kbd></td><td>开机。屏幕先显示版本号约 0.6 秒（如 <span class="disp">b28     </span>），然后显示 <span class="disp"> 0.000 00</span></td></tr>
+  <tr><td>开机状态长按 <kbd>ON/←</kbd> 约 1 秒</td><td>显示 <span class="disp">0FF     </span> 后关机</td></tr>
+  <tr><td>60 秒不按键</td><td>自动关机</td></tr>
+</table>
+<p>开机时栈和所有状态清零。关机后（包括自动关机）所有数据丢失。</p>
+<div class="note"><b>开机时别急着按</b>
+开机后固件会等 <kbd>ON/←</kbd> 完全松开才响应其他键，避免开机键的释放被误认为一次退格。</div>
+
+<!-- ===================================================== -->
+<h2 id="errors">11. 错误信息</h2>
+
+<p>出错时屏幕显示错误码，蜂鸣一声，<b>栈保持出错前的状态</b>。按任意键恢复正常显示。</p>
+
+<table>
+  <tr><th>显示</th><th>含义</th><th>典型情况</th></tr>
+  <tr><td><span class="disp">E-D0    </span></td><td>除零类</td><td>÷ 0、1/0、tan(90°)、0 的负次方</td></tr>
+  <tr><td><span class="disp">E-B0    </span></td><td>定义域错误</td><td>负数开方、ln(0)、asin(2)、负底数的非整数次幂、(-1)!</td></tr>
+  <tr><td><span class="disp">E-0F    </span></td><td>溢出</td><td>结果超过 ±3.4 × 10³⁸</td></tr>
+</table>
+
+<!-- ===================================================== -->
+<h2 id="limits">12. 精度与限制</h2>
+
+<ul>
+  <li><b>数值范围</b>：±1.2 × 10⁻³⁸ 到 ±3.4 × 10³⁸</li>
+  <li><b>有效数字</b>：内部约 7 位（单精度浮点），显示 4 位，长按 Fn 看 7 位</li>
+  <li><b>输入</b>：最多 7 位有效数字，指数最多 3 位（−999 到 999）</li>
+  <li><b>阶乘</b>：最大 34!</li>
+  <li><b>三角函数</b>：角度很大时（上万度）精度会下降</li>
+  <li><b>内存/存储器</b>：本固件没有 M 寄存器功能</li>
+</ul>
+
+<!-- ===================================================== -->
+<h2 id="examples">13. 综合示例</h2>
+
+<h3>勾股定理：直角边 3 和 4，求斜边</h3>
+<div class="example">
+  <kbd>3</kbd> <kbd class="fn">Fn</kbd><kbd>1</kbd>(x²) <kbd>4</kbd> <kbd class="fn">Fn</kbd><kbd>1</kbd>(x²) <kbd>+</kbd> <kbd class="fn">Fn</kbd><kbd>0</kbd>(√x)<br>
+  → <span class="disp"> 5.000 00</span>
+</div>
+
+<h3>已知 sin θ = 0.6，求 θ（角度）</h3>
+<div class="example">
+  <kbd class="fn">Fn</kbd><kbd>÷</kbd>(DRG) 确认显示 <span class="disp">DEG</span>（若不是，多按几次）<br>
+  <kbd>.</kbd><kbd>6</kbd> <kbd class="fn">Fn</kbd><kbd>4</kbd>(sin⁻¹) → <span class="disp"> 36.87 00</span>
+</div>
+
+<h3>复利：1000 元，年利率 5%，10 年后</h3>
+<div class="example">
+  1000 × 1.05¹⁰<br>
+  <kbd>1</kbd><kbd>0</kbd><kbd>0</kbd><kbd>0</kbd> <kbd>Enter</kbd><br>
+  <kbd>1</kbd><kbd>.</kbd><kbd>0</kbd><kbd>5</kbd> <kbd>Enter</kbd> <kbd>1</kbd><kbd>0</kbd> <kbd class="fn">Fn</kbd><kbd>−</kbd>(xʸ)<br>
+  <kbd>×</kbd> → <span class="disp"> 1.629 03</span> （1629 元）
+</div>
+
+<h3>10 的阶乘</h3>
+<div class="example">
+  <kbd>1</kbd><kbd>0</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>5</kbd>(x!) → <span class="disp"> 3.629 06</span> （= 3 628 800）
+</div>
+
+<h3>取 123.456 的小数部分</h3>
+<div class="example">
+  <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>.</kbd><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd> <kbd>Enter</kbd><br>
+  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>÷</kbd>(FRAC) → <span class="disp"> 456.0-03</span> （0.456）<br>
+  想要整数部分的话，用 <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>EE</kbd>(⇄) 把 Y 的 123.456 换回 X，再 <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>9</kbd>(INT) → <span class="disp"> 123.0 00</span>
+</div>
+
+<h3>连乘：1 × 2 × 3 × … × 6</h3>
+<div class="example">
+  <kbd>1</kbd> <kbd>Enter</kbd> <kbd>2</kbd> <kbd>×</kbd> <kbd>3</kbd> <kbd>×</kbd> <kbd>4</kbd> <kbd>×</kbd> <kbd>5</kbd> <kbd>×</kbd> <kbd>6</kbd> <kbd>×</kbd> → <span class="disp"> 720.0 00</span><br>
+  <span style="color:var(--muted); font-size:.9em">（其实这就是 6!：<kbd>6</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>5</kbd>）</span>
+</div>
+
+<hr>
+<p style="color:var(--muted); font-size:.9em">STC8G RPN 计算器 · 固件 b28 · 基于 SDCC float 的手写数学函数</p>
+
+</main>
+</body>
+</html>

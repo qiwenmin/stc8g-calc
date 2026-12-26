@@ -169,7 +169,7 @@ def draw_key(c, x, y, main, scale, fn1, fn2):
     cx = x + KEY / 2
     size = MAIN_SIZE * scale
     sub = SUB_SIZE_UNIFIED
-    GRAY = (0.30, 0.30, 0.30)
+    GRAY = (0, 0, 0)                      # F1/F2 小字全黑，打印清楚
     WHITE = (1, 1, 1)
 
     # 三行垂直布局：F2（上）/ F0（中）/ F1（下），各占固定区域（9 mm 高）：
@@ -206,7 +206,7 @@ def draw_sheet(c, title):
     c.setFont("CJK", 8.5)
     c.setFillColorRGB(0.3, 0.3, 0.3)
     c.drawString(MARGIN, h - MARGIN - 6 * mm,
-                 "每格 9×9 mm，沿灰框剪开。中间黑字 = 主页面；上方灰字 = Fn 页 2；下方灰字 = Fn 页 1。")
+                 "每格 9×9 mm，沿灰框剪开。中间 = 主页面；上方 = Fn 页 2；下方 = Fn 页 1。")
     c.drawString(MARGIN, h - MARGIN - 10 * mm,
                  "Fn 为一次性前缀键（Fn Fn 到页 2）。S4 短按 DEL（退格），长按 ≥0.8 s 关机。")
     # 校准线

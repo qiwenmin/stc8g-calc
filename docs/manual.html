@@ -211,17 +211,24 @@
   <tr><td><kbd>Enter</kbd></td><td>把输入的数字入栈。没在输入时按，复制一份 X（X→Y）</td></tr>
 </table>
 
-<p><b>连续运算</b>：结果留在 X，可以直接接着算。</p>
+<p><b>连续运算</b>：每个结果都留在 X，可以直接接着算，不用重新输入。</p>
 <div class="example">
-  <b>25 的平方根再加 1</b><br>
-  <kbd>2</kbd><kbd>5</kbd> <kbd class="fn">Fn</kbd><kbd>0</kbd>(√x) <kbd>1</kbd> <kbd>+</kbd> → <span class="disp"> 6.000 00</span>
+  <b>8 ÷ 2，再把结果平方</b><br>
+  <kbd>8</kbd> <kbd>Enter</kbd> <kbd>2</kbd> <kbd>÷</kbd> → <span class="disp"> 4.000 00</span><br>
+  <kbd class="fn">Fn</kbd><kbd>1</kbd>(x²) → <span class="disp"> 16.00 00</span>
 </div>
 
-<p><b>重复运算</b>：由于 Z、T 会落下来，可以快速重复同一个数。</p>
+<p><b>Enter 的另一个用法</b>：没在输入时按 <kbd>Enter</kbd>，会复制一份 X。于是 <kbd>Enter</kbd> <kbd>×</kbd> 就是平方——这是不用 Fn 的快速算法。</p>
 <div class="example">
-  <b>2 + 2 + 2</b><br>
-  <kbd>2</kbd> <kbd>Enter</kbd> <kbd>2</kbd> <kbd>+</kbd> → <span class="disp"> 4.000 00</span><br>
-  再 <kbd>+</kbd> → <span class="disp"> 4.000 00</span> （Y 是 0，因为 2 Enter 2 + 后 Y 变成了原来的 Z = 0）
+  <b>7 的平方（不用 Fn）</b><br>
+  <kbd>7</kbd> <kbd>Enter</kbd> <kbd>×</kbd> → <span class="disp"> 49.00 00</span>
+</div>
+
+<div class="example">
+  <b>10 ÷ 2 ÷ 2 ÷ 2</b><br>
+  <kbd>1</kbd><kbd>0</kbd> <kbd>Enter</kbd> <kbd>2</kbd> <kbd>÷</kbd> → <span class="disp"> 5.000 00</span><br>
+  <kbd>2</kbd> <kbd>÷</kbd> → <span class="disp"> 2.500 00</span><br>
+  <kbd>2</kbd> <kbd>÷</kbd> → <span class="disp"> 1.250 00</span>
 </div>
 
 <!-- ===================================================== -->
@@ -334,7 +341,7 @@
 <ul>
   <li><b>数值范围</b>：±1.2 × 10⁻³⁸ 到 ±3.4 × 10³⁸</li>
   <li><b>有效数字</b>：内部约 7 位（单精度浮点），显示 4 位，长按 Fn 看 7 位</li>
-  <li><b>输入</b>：最多 7 位有效数字，指数最多 3 位（−999 到 999）</li>
+  <li><b>输入</b>：最多 7 位有效数字；指数最多 3 位，但只有 −99 到 99 的结果能显示（超出的按 <code>E-0F</code> 处理）</li>
   <li><b>阶乘</b>：最大 34!</li>
   <li><b>三角函数</b>：角度很大时（上万度）精度会下降</li>
   <li><b>内存/存储器</b>：本固件没有 M 寄存器功能</li>

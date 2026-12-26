@@ -30,7 +30,7 @@ KEYS = [
     ("Fn",  0.78, None,     None),      # Fn 键本身无 Fn 页功能
     ("EE",  0.78, "π",      "⇄"),
     ("±",   0.95, "e",      "DROP"),
-    ("DEL", 0.62, "C",      "ROLL"),
+    ("ON/←", 0.52, "C",     "ROLL"),
     # 第 2 行
     ("7",   1.00, "sin",    "CLX"),
     ("8",   1.00, "cos",    "CLST"),
@@ -43,7 +43,7 @@ KEYS = [
     ("×",   1.00, "1/x",    None),
     # 第 4 行
     ("1",   1.00, "x²",     None),
-    ("2",   1.00, "exp",    None),
+    ("2",   1.00, "eˣ",     None),
     ("3",   1.00, "10ˣ",    None),
     ("−",   1.00, "xʸ",     None),
     # 第 5 行
@@ -60,6 +60,18 @@ MAIN_SIZE = 5.0 * mm
 SUB_SIZE = 2.1 * mm
 PAD = 0.8 * mm
 
+# 统一的小字字号：以最宽的 (fn1, fn2) 并排组合为准，所有键共用同一字号
+def _unified_sub_size():
+    avail = KEY - 2 * PAD - 0.6 * mm          # 两段之间留 0.6 mm
+    worst = 0.0
+    for _, _, a, b in KEYS:
+        if a and b:
+            worst = max(worst, pdfmetrics.stringWidth(a, "DVB", SUB_SIZE)
+                               + pdfmetrics.stringWidth(b, "DVB", SUB_SIZE))
+    return SUB_SIZE * min(1.0, avail / worst) if worst > avail else SUB_SIZE
+
+SUB_SIZE_UNIFIED = _unified_sub_size()
+
 
 def draw_key(c, x, y, main, scale, fn1, fn2):
     c.setLineWidth(0.25)
@@ -73,18 +85,9 @@ def draw_key(c, x, y, main, scale, fn1, fn2):
     c.setFont("DVB", MAIN_SIZE * scale)
     c.drawCentredString(x + KEY / 2, cy, main)
 
-    # Fn 页小字（深灰）。左右都有时按可用宽度自动缩小，避免相撞
+    # Fn 页小字（深灰），全部键统一字号：取所有左右并排组合中最宽者所需的字号
     c.setFillColorRGB(0.30, 0.30, 0.30)
-    avail = KEY - 2 * PAD
-    if fn1 and fn2:
-        w1 = pdfmetrics.stringWidth(fn1, "DVB", SUB_SIZE)
-        w2 = pdfmetrics.stringWidth(fn2, "DVB", SUB_SIZE)
-        # 两段之间留 0.6 mm
-        need = w1 + w2 + 0.6 * mm
-        size = SUB_SIZE * min(1.0, avail / need) if need > avail else SUB_SIZE
-    else:
-        size = SUB_SIZE
-    c.setFont("DVB", size)
+    c.setFont("DVB", SUB_SIZE_UNIFIED)
     if fn1:
         c.drawString(x + PAD, y + PAD, fn1)
     if fn2:

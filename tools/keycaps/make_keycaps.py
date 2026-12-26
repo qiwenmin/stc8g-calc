@@ -37,20 +37,20 @@ KEYS = [
     ("9",   1.00, "tan",    "INT"),
     ("÷",   1.00, "DRG",    "FRAC"),
     # 第 3 行
-    ("4",   1.00, "sin⁻¹",  "ABS"),
-    ("5",   1.00, "cos⁻¹",  "x!"),
-    ("6",   1.00, "tan⁻¹",  None),
+    ("4",   1.00, "sin^{-1}",  "ABS"),
+    ("5",   1.00, "cos^{-1}",  "x!"),
+    ("6",   1.00, "tan^{-1}",  None),
     ("×",   1.00, "1/x",    None),
     # 第 4 行
-    ("1",   1.00, "x²",     None),
-    ("2",   1.00, "eˣ",     None),
-    ("3",   1.00, "10ˣ",    None),
-    ("−",   1.00, "xʸ",     None),
+    ("1",   1.00, "x^2",     None),
+    ("2",   1.00, "e^x",     None),
+    ("3",   1.00, "10^x",    None),
+    ("−",   1.00, "x^y",     None),
     # 第 5 行
     ("0",   1.00, "√x",     None),
     (".",   1.00, "ln",     None),
     ("⏎",   0.85, "log",    None),      # Enter
-    ("+",   1.00, "ʸ√x",    None),
+    ("+",   1.00, "^{y}√x",    None),
 ]
 
 KEY = 9 * mm
@@ -60,57 +60,124 @@ MAIN_SIZE = 5.0 * mm
 SUB_SIZE = 2.1 * mm
 PAD = 0.8 * mm
 
+
+
+def _rich_tokens(text):
+    """把 'a^{bc}d^e' 切成 [(片段, 是否上标), ...]。^x 单字符上标，^{...} 多字符上标。"""
+    out = []
+    i = 0
+    buf = ""
+    while i < len(text):
+        if text[i] == '^':
+            if buf:
+                out.append((buf, False)); buf = ""
+            if i + 1 < len(text) and text[i + 1] == '{':
+                j = text.index('}', i + 2)
+                out.append((text[i + 2:j], True)); i = j + 1
+            else:
+                out.append((text[i + 1], True)); i += 2
+        else:
+            buf += text[i]; i += 1
+    if buf:
+        out.append((buf, False))
+    return out
+
+
+SUP_SCALE = 0.62
+SUP_DY = 0.42      # 上标基线抬高（em）
+
+
+def _draw_rich(c, text, font, size, x, baseline, color_gray=False):
+    """绘制含上标的文本，返回总宽度。"""
+    if color_gray:
+        c.setFillColorRGB(0.30, 0.30, 0.30)
+    else:
+        c.setFillColorRGB(0, 0, 0)
+    cx_ = x
+    for seg, sup in _rich_tokens(text):
+        sz = size * SUP_SCALE if sup else size
+        dy = size * SUP_DY if sup else 0
+        c.setFont(font, sz)
+        c.drawString(cx_, baseline + dy, seg)
+        cx_ += pdfmetrics.stringWidth(seg, font, sz)
+    return cx_ - x
+
+
+def _rich_width(text, font, size):
+    w = 0.0
+    for seg, sup in _rich_tokens(text):
+        w += pdfmetrics.stringWidth(seg, font, size * SUP_SCALE if sup else size)
+    return w
+
+
+def draw_sqrt_bar(c, text, font, size, left, baseline):
+    """在 √ 之后的内容上方画横线，与根号钩顶齐平。left 为 text 左边缘 x。"""
+    if '√' not in text:
+        return
+    idx = text.index('√')
+    # 按字符扫描，找到 √ 在 token 流中的位置，分别量 √ 之前与之后（含 √ 本身在 before）
+    before, after, seen = "", "", False
+    for seg, sup in _rich_tokens(text):
+        if '√' in seg:
+            k = seg.index('√')
+            before += seg[:k + 1]; after += seg[k + 1:]; seen = True
+        elif not seen:
+            before += seg
+        else:
+            after += seg
+    w_before = _rich_width(before, font, size)
+    w_rest = _rich_width(after, font, size)
+    line_y = baseline + size * 0.76
+    x0_ = left + w_before - size * 0.17
+    x1_ = left + w_before + w_rest + size * 0.03
+    c.setLineWidth(size * 0.085)
+    c.setStrokeGray(0.30 if size < MAIN_SIZE * 0.5 else 0)
+    c.line(x0_, line_y, x1_, line_y)
+
+
 # 统一的小字字号：以最宽的 (fn1, fn2) 并排组合为准，所有键共用同一字号
 def _unified_sub_size():
     avail = KEY - 2 * PAD - 0.6 * mm          # 两段之间留 0.6 mm
     worst = 0.0
     for _, _, a, b in KEYS:
         if a and b:
-            worst = max(worst, pdfmetrics.stringWidth(a, "DVB", SUB_SIZE)
-                               + pdfmetrics.stringWidth(b, "DVB", SUB_SIZE))
+            worst = max(worst, _rich_width(a, "DVB", SUB_SIZE)
+                               + _rich_width(b, "DVB", SUB_SIZE))
     return SUB_SIZE * min(1.0, avail / worst) if worst > avail else SUB_SIZE
 
 SUB_SIZE_UNIFIED = _unified_sub_size()
-
-
-def draw_sqrt_bar(c, text, font, size, left, baseline):
-    """在 text 中 √ 之后的内容上方画横线，与根号顶部相连。left 为 text 左边缘 x。"""
-    if '√' not in text:
-        return
-    w_before = pdfmetrics.stringWidth(text[:text.index('√') + 1], font, size)
-    w_rest = pdfmetrics.stringWidth(text[text.index('√') + 1:], font, size)
-    # 横线与根号钩顶齐平（DejaVu 的 √ 钩顶约 0.73 em），x 顶在 0.55 em，自然留出空隙
-    line_y = baseline + size * 0.705
-    x0_ = left + w_before - size * 0.17        # 向左伸到根号钩顶
-    x1_ = left + w_before + w_rest + size * 0.03
-    c.setLineWidth(size * 0.085)
-    c.setStrokeGray(0.30 if size < MAIN_SIZE * 0.5 else 0)   # 小字用灰
-    c.line(x0_, line_y, x1_, line_y)
-
 
 def draw_key(c, x, y, main, scale, fn1, fn2):
     c.setLineWidth(0.25)
     c.setStrokeGray(0.5)
     c.rect(x, y, KEY, KEY, stroke=1, fill=0)
 
+    # Fn 键反色：黑底白字
+    if main == "Fn":
+        c.setFillColorRGB(0, 0, 0)
+        c.rect(x, y, KEY, KEY, stroke=0, fill=1)
+        c.setFillColorRGB(1, 1, 1)
     # 主功能：所有键同一基线（Fn 也不例外），略上移给小字留空间
     cy = y + KEY / 2 - MAIN_SIZE * 0.36 + 0.9 * mm
-    c.setFillColorRGB(0, 0, 0)
     size = MAIN_SIZE * scale
-    c.setFont("DVB", size)
     cx = x + KEY / 2
-    c.drawCentredString(cx, cy, main)
-    draw_sqrt_bar(c, main, "DVB", size, cx - pdfmetrics.stringWidth(main, "DVB", size) / 2, cy)
+    w = _rich_width(main, "DVB", size)
+    if main == "Fn":
+        # 手动绘制（已设白色）
+        c.setFont("DVB", size)
+        c.drawCentredString(cx, cy, main)
+    else:
+        _draw_rich(c, main, "DVB", size, cx - w / 2, cy)
+    draw_sqrt_bar(c, main, "DVB", size, cx - w / 2, cy)
 
     # Fn 页小字（深灰），全部键统一字号：取所有左右并排组合中最宽者所需的字号
     c.setFillColorRGB(0.30, 0.30, 0.30)
-    c.setFont("DVB", SUB_SIZE_UNIFIED)
     if fn1:
-        c.drawString(x + PAD, y + PAD, fn1)
+        _draw_rich(c, fn1, "DVB", SUB_SIZE_UNIFIED, x + PAD, y + PAD, color_gray=True)
         draw_sqrt_bar(c, fn1, "DVB", SUB_SIZE_UNIFIED, x + PAD, y + PAD)
     if fn2:
-        w2 = pdfmetrics.stringWidth(fn2, "DVB", SUB_SIZE_UNIFIED)
-        c.drawRightString(x + KEY - PAD, y + PAD, fn2)
+        w2 = _rich_width(fn2, "DVB", SUB_SIZE_UNIFIED)
+        _draw_rich(c, fn2, "DVB", SUB_SIZE_UNIFIED, x + KEY - PAD - w2, y + PAD, color_gray=True)
         draw_sqrt_bar(c, fn2, "DVB", SUB_SIZE_UNIFIED, x + KEY - PAD - w2, y + PAD)
 
 

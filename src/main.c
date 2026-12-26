@@ -358,11 +358,11 @@ static bool report_math_err(void) {
 static float fn_inv(float x);
 static float fn_sq(float x);
 typedef float (*unary_fn)(float);
-static const unary_fn math_fns[13] = {
+static const unary_fn math_fns[14] = {
     math_sqrt, math_sin, math_cos, math_tan, math_asin, math_acos, math_atan,
-    fn_inv, fn_sq, math_exp, math_pow10, math_ln, math_log10
+    fn_inv, fn_sq, math_exp, math_pow10, math_ln, math_log10,
+    math_factorial                 /* 13：x!（Page 2） */
 };
-#define FN_FACTORIAL 0xFF   /* x! 单独处理（不在 Page 1 表中，预留给 Page 2） */
 
 /* 本地一元函数：不经过 math_* 入口，须清 last_err 以免沿用上一次的错误码 */
 static float fn_inv(float x) { return 1.0f / x; }   /* 1/0 → Inf，由 math_finite 捕获为 E-0F */
@@ -461,13 +461,13 @@ static void op_roll(void) {
     reorder(sy, sz, st, sx);
 }
 
-/* Page 2 键 → 操作表（键 1..19）：0 ⇄ 1 DROP 2 ROLL 3 CLX 4 CLST 5 INT 6 FRAC 7 ABS；255 未实现 */
+/* Page 2 键 → 操作表（键 1..19）：0 ⇄ 1 DROP 2 ROLL 3 CLX 4 CLST 5 INT 6 FRAC 7 ABS 8 x!；255 未实现 */
 static __code const uint8_t page2_op[20] = {
     255, 0, 1, 2,                /* Fn  ⇄   DROP ROLL(S4) */
     3,   4, 5, 6,                /* CLX CLST INT FRAC */
-    7,   255,255,255,            /* ABS M+  M-  MR */
-    255, 255,255,255,            /* MC  M*  M/  STO */
-    255, 255,255,255             /* x!  VIEW —   — */
+    7,   8,  255,255,            /* ABS x!   —    —   */
+    255, 255,255,255,            /* —   —    —    —   */
+    255, 255,255,255             /* —   —    —    —   */
 };
 
 static void handle_page2(uint8_t key_id) {
@@ -483,6 +483,7 @@ static void handle_page2(uint8_t key_id) {
         case 5: sx = trunc_16(sx); break;                            /* INT */
         case 6: sx = sx - trunc_16(sx); break;                       /* FRAC */
         case 7: sx = math_absf(sx); break;                           /* ABS */
+        case 8: unary_op(13); break;                                 /* x! */
         default: break;
     }
 }

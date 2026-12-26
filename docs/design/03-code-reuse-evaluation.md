@@ -161,21 +161,20 @@ Flash ≤ 9 000 B。
   `E-D0`/`E-0F` 错误与蜂鸣。
 - 主机侧规范测试 40 项（`tools/host-tests/test_page0.c`）。
 
-### 5.2 Page 1（已完成，待硬件验证）
+### 5.2 Page 1（已完成，硬件验证通过）
 
 - 全部 19 键：`π e C` / `SIN COS TAN DRG` / `ASIN ACOS ATAN 1/X` /
   `x² EXP 10^x x^y` / `SQRT LN LOG root(x,y)`。
 - Fn 页为一次性前缀键（HP 风格）：Fn 页按键执行后自动回 Page 0。
-  一元函数用函数指针表 `math_fns[13]` + 键→操作表 `page1_op[20]`
+  一元函数用函数指针表 `math_fns[14]`（含 Page 2 的 `x!`）+ 键→操作表 `page1_op[20]`
   分发；二元函数 `binary_fn(is_root)` 在入栈前做域检查（错误时
   栈不变）；`π`/`e` 作为新值入栈（`2 π` ≡ `2 Enter π`）。
 - 数学库精度：主机侧 2 424 项检查（`test_float_math.c`），
-  仅 5 项 `TAN` 奇点附近为 float 固有限制。Page 1 规范 48 项
-  （`test_page1.c`）全部通过。
-- 构建实测：**17 062 B Flash（98.0%）、余量 346 B**（含 Page 2 栈操作；
-  级数倒数表优化后）。
+  仅 5 项 `TAN` 奇点附近为 float 固有限制。Page 1 + Page 2 规范
+  59 项（`test_page1.c`）全部通过。
+- 构建实测：**17 349 B Flash（99.7%）、余量 59 B**（含 Page 2 栈操作与 x!）。
 
-### 5.3 Page 2（栈操作已完成，待硬件验证）
+### 5.3 Page 2（栈操作与 x! 已完成，硬件验证通过）
 
 - 已实现 8 个栈操作：`⇄ DROP ROLL CLX CLST INT FRAC ABS`，用键→操作表
   `page2_op[20]` 分发；栈重排统一为 `reorder(a,b,c,d)`。`ROLL` 在 S4，
@@ -183,8 +182,11 @@ Flash ≤ 9 000 B。
 - `INT`/`FRAC` 用 `trunc_16()`：`|x| ≥ 32768` 时直接返回 `x`，避免
   `(float)(int)` 溢出。
 - 主机测试 52 项（`test_page1.c`，含 Page 1 与 Fn 一次性）全部通过。
-- 未实现：存储器 `M+ M- MR MC M* M/ STO`、`x!`、`VIEW`。余量 165 B，
-  存储器操作需要另找空间。
+- `x!`（S10，与 `ABS` 相邻）已接入：非负整数，`0! = 1`，`34!` 可表示、`35!` → E-0F，
+  非整数/负数 → E-B0，上限 200 防无界循环。走 `unary_op(13)`。
+- 主机测试 59 项（含 `x!` 7 项）全部通过。
+- 未实现：存储器 `M+ M- MR MC M* M/ STO`、`VIEW`。余量 59 B，
+  存储器操作装不下，需换芯片或砍功能。
 
 ### 5.4 实现中发现并修复的问题
 

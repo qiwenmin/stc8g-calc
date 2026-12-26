@@ -39,7 +39,7 @@ float math_exp(float x);
 float math_log10(float x);
 float math_pow10(float x);
 float math_pow(float y, float x);     /* y^x */
-/* float math_factorial(float x);  —— Page 2 (x!) 接入时恢复 */
+float math_factorial(float x);        /* x!，x 为非负整数 */
 
 /* 最近一次运算的错误码（M_OK 表示成功）。所有 math_* 函数执行前清零。 */
 math_err math_err_last(void);

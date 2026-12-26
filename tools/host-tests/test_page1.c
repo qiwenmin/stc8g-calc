@@ -28,12 +28,13 @@ static void fmt_value_full(float v) { (void)v; }
 static float fn_inv(float x) { return 1.0f / x; }
 static float fn_sq(float x) { return x * x; }
 typedef float (*unary_fn)(float);
-static const unary_fn math_fns[13] = {
+static const unary_fn math_fns[14] = {
     math_sqrt, math_sin, math_cos, math_tan, math_asin, math_acos, math_atan,
-    fn_inv, fn_sq, math_exp, math_pow10, math_ln, math_log10
+    fn_inv, fn_sq, math_exp, math_pow10, math_ln, math_log10,
+    math_factorial
 };
 static const uint8_t page1_op[20] = {255, 15, 16, 255, 1, 2, 3, 17, 4, 5, 6, 7, 8, 9, 10, 13, 0, 11, 12, 14};
-static const uint8_t page2_op[20] = {255,0,1,2, 3,4,5,6, 7,255,255,255, 255,255,255,255, 255,255,255,255};
+static const uint8_t page2_op[20] = {255,0,1,2, 3,4,5,6, 7,8,255,255, 255,255,255,255, 255,255,255,255};
 static const uint8_t digit_for_key[20] = {0,0,0,0,'7','8','9',0,'4','5','6',0,'1','2','3',0,'0',0,0,0};
 static void clear_input(void) {
     mant_len = 0;
@@ -322,6 +323,7 @@ static void handle_page2(uint8_t key_id) {
         case 5: sx = trunc_16(sx); break;                            /* INT */
         case 6: sx = sx - trunc_16(sx); break;                       /* FRAC */
         case 7: sx = math_absf(sx); break;                           /* ABS */
+        case 8: unary_op(13); break;                                 /* x! */
         default: break;
     }
 }
@@ -454,6 +456,14 @@ int main(void) {
     R(); sx=-5; sy=7; FN(); FN(); K(8); eq4("ABS(-5)=5, Y kept", 5,7,0,0);
     R(); sx=9; sy=0; D("3"); FN(); FN(); K(1); eq4("输入中 ⇄: 3 入栈后交换 → (9,3)", 9,3,0,0);
     R(); sx=9; D("3"); FN(); FN(); K(4); chk("CLX 丢弃输入: X=0", sx==0 && !input_active);
-    R(); sx=5; FN(); FN(); K(12); chk("MR (未实现): beep 并回 Page 0", page==0 && sx==5);
+    R(); sx=5; FN(); FN(); K(10); chk("未实现键 (S11): beep 并回 Page 0", page==0 && sx==5);
+    puts("x! (Page 2 S10 = key 9，与 ABS(S9) 相邻)");
+    R(); sx=5; FN(); FN(); K(9); eq4("5! = 120", 120,0,0,0);
+    R(); sx=0; FN(); FN(); K(9); eq4("0! = 1", 1,0,0,0);
+    R(); sx=10; FN(); FN(); K(9); eq4("10! = 3628800", 3628800,0,0,0);
+    R(); sx=35; FN(); FN(); K(9); chk("35! → E-0F, X kept", err_flag && sx==35);
+    R(); sx=-1; FN(); FN(); K(9); chk("(-1)! → E-B0", err_flag && sx==-1);
+    R(); sx=2.5f; FN(); FN(); K(9); chk("2.5! → E-B0", err_flag && sx==2.5f);
+    R(); sx=7; sy=0; D("6"); FN(); FN(); K(9); eq4("输入 6 后 x!: 6 入栈得 720, Y=7", 720,7,0,0);
     printf("\n%d failures\n", fails); return fails != 0;
 }

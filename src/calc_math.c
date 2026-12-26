@@ -334,13 +334,14 @@ float math_pow(float y, float x) {
     return math_exp(l * x);
 }
 
-/* x! 已实现并验证（见 git 历史 / 主机测试），Page 2 接入时恢复：
+/* x!：x 须为非负整数（否则 E-B0），0! = 1。累乘到 float 溢出为止
+   （34! ≈ 2.95e38 可表示，35! 溢出 → E-0F）。上限 200 防止无界循环。 */
 float math_factorial(float x) {
-    int n, i;
     float r = 1.0f;
+    uint8_t n, i;
     last_err = M_OK;
-    if (x < 0.0f || x != (float)(int)x) { last_err = M_DOMAIN; return 0.0f; }
-    n = (int)x;
+    if (x < 0.0f || !math_is_int(x)) { last_err = M_DOMAIN; return 0.0f; }
+    n = math_trunc(x);
     if (n > 200) { last_err = M_OVERFLOW; return 0.0f; }
     for (i = 2; i <= n; i++) {
         r = r * (float)i;
@@ -348,8 +349,6 @@ float math_factorial(float x) {
     }
     return r;
 }
-
-*/
 
 math_err math_err_last(void) { return last_err; }
 void math_clear_err(void) { last_err = M_OK; }

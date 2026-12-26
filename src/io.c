@@ -55,41 +55,28 @@ static void tm1638_clear(void) {
 static uint8_t brightness_and_on_off;
 __xdata static uint8_t display_buf[8];
 
-static const uint8_t char_to_segment[] = {
-    0x3F, // 0
-    0x06, // 1
-    0x5B, // 2
-    0x4F, // 3
-    0x66, // 4
-    0x6D, // 5
-    0x7D, // 6
-    0x07, // 7
-    0x7F, // 8
-    0x6F, // 9
-    0x77, // A
-    0x7C, // b
-    0x39, // C
-    0x5E, // d
-    0x79, // E
-    0x71, // F
-    0x00, // SPACE
-    0x40  // -
+/* 段码查表：覆盖 '-'(0x2D) .. 'R'(0x52)，共 38 项；表外字符显示空白。
+   索引 = ch - '-'。顺序：-  .  /  0 1 2 3 4 5 6 7 8 9  : ; < = > ? @ A b C d E F  G  H I J K L M N  O  P Q R  */
+static const uint8_t seg_table[0x63 - 0x2D] = {   /* '-'(0x2D) .. 'b'(0x62) */
+    0x40, 0x00, 0x00,                                   /* -  .  /  */
+    0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F,   /* 0-9 */
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                 /* : ; < = > ? */
+    0x00,                                               /* @ */
+    0x77, 0x7C, 0x39, 0x5E, 0x79, 0x71,                 /* A b C d E F */
+    0x7D,                                               /* G */
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,           /* H I J K L M N */
+    0x00, 0x00, 0x00,                                   /* O P Q (unused) */
+    0x50,                                               /* R */
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,     /* S T U V W X Y Z */
+    0x00,                                               /* [ */
+    0x00, 0x00, 0x00, 0x00, 0x00,                       /* \ ] ^ _ ` */
+    0x00,                                               /* a */
+    0x7C                                                /* b */
 };
 
 static uint8_t get_segment(uint8_t ch) {
-    if (ch >= '0' && ch <= '9') {
-        return char_to_segment[ch - '0'];
-    } else if (ch >= 'A' && ch <= 'F') {
-        return char_to_segment[ch - 'A' + 10];
-    } else if (ch == 'G') {
-        return 0x7D; // G: a,f,g,e,c,d
-    } else if (ch == 'R') {
-        return 0x50; // R (r): g,e
-    } else if (ch == '-') {
-        return char_to_segment[17];
-    } else {
-        return char_to_segment[16];
-    }
+    if (ch < '-' || ch > 'b') return 0x00;
+    return seg_table[ch - '-'];
 }
 
 static void update_display(void) {
@@ -208,31 +195,31 @@ void io_display_on(bool on) {
     tm1638_write_cmd(TM1638_CMD3 | brightness_and_on_off);
 }
 
-uint32_t io_key(void) {
-    uint32_t keys = 0;
+/* 扫描键盘，返回第一个被按下键的索引（0..19），无键返回 0xFF。
+   TM1638 的 19 个矩阵键沿用原版编码：K1 列 → 位 0..7，K2 列 → 8..15，K3 列 → 16..19；
+   S4 经 P3.2 为键 3。只返回"最低位"键，省去 32 位拼装。
+   注意：必须在返回前释放 STB，否则 TM1638 停在读模式、显示错乱。 */
+uint8_t io_key(void) {
+    uint8_t i, rec, bit, col, found = 0xFF;
 
     TM1638_STB = 0;
-    tm1638_write_byte(0x42); // 读取按键命令
+    tm1638_write_byte(0x42);
 
-    for (uint8_t i = 0; i < 4; i++) {
-        uint8_t rec = receive();
-
-        keys |= (
-                // K1在第2位和第6位，需要变成第0位和第1位。
-                (((rec &           0b100) >> 2) | ((rec & 0b1000000) >> 5)) |
-                // K2在第1位和第5位，需要变成第0位和第1位。
-                ((((rec &          0b10) >> 1)  | ((rec &  0b100000) >> 4)) << 8) |
-                // K3在第0位和第4位，需要变成第0位和第1位。
-                ((uint32_t)((rec & 0b1)         | ((rec &   0b10000) >> 3)) << 16)
-            ) << (i << 1);
+    for (i = 0; i < 4; i++) {                    /* 必须读满 4 字节，TM1638 内部指针按 4 字节一组推进 */
+        rec = receive();
+        if (found != 0xFF) continue;
+        for (col = 0; col < 3 && found == 0xFF; col++) {
+            /* 该列的两个位合成 0..1：bit(2-col) → 0，bit(6-col) → 1 */
+            bit = ((rec >> (2 - col)) & 1) | (((rec >> (6 - col)) & 1) << 1);
+            if (bit & 1) found = (uint8_t)(col * 8 + i * 2);
+            else if (bit & 2) found = (uint8_t)(col * 8 + i * 2 + 1);
+        }
     }
 
-    TM1638_STB = 1;
+    TM1638_STB = 1;                      /* 结束读模式 */
 
-    // 特殊处理K4：
-    keys |= ((~P3) & (1 << 2)) << 1;
-
-    return keys;
+    if (found == 0xFF && !(P3 & (1 << 2))) return 3;   /* S4 */
+    return found;
 }
 
 void io_power_on(bool on) {

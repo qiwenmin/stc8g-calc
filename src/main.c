@@ -18,7 +18,7 @@ static bool err_flag;
    + 指数段（至多 3 位数字）。 */
 __xdata static char mant[17];
 static uint8_t mant_len;
-static bool has_dot;
+static uint8_t dot_pos;        /* 小数点所在下标（打在 mant[dot_pos] 的 0x80 位），0xFF = 无点 */
 static bool in_neg;
 __xdata static char expo[5];
 static uint8_t expo_len;
@@ -26,6 +26,8 @@ static bool exp_neg;
 static bool exp_mode;
 static bool input_active;
 
+#define FW_VER 25            /* 开机显示 b12，每次改固件递增，用于确认烧录版本 */
+#define NO_DOT 0xFF
 #define LONG_PRESS_MS 800
 #define IDLE_MS 30000
 
@@ -43,7 +45,7 @@ static void beep(void) {
 static void clear_input(void) {
     mant_len = 0;
     mant[0] = 0;
-    has_dot = false;
+    dot_pos = NO_DOT;
     in_neg = false;
     expo_len = 0;
     expo[0] = 0;
@@ -66,7 +68,7 @@ static uint8_t mant_digit_count(void) {
 }
 
 /* 旧版 parse_input 的 factor 写法：小数点前 result*10+d，
-   小数点后 factor 从 0.1 起逐位缩小。解析后清 mant/has_dot，
+   小数点后 factor 从 0.1 起逐位缩小。解析后不清缓冲（调用方负责），
    其余输入状态由调用方 clear_input() 处理。 */
 static uint8_t pow10_u8(uint8_t e) {   /* 10^e, e ≤ 2 */
     uint8_t r = 1;
@@ -90,6 +92,10 @@ static int parse_exponent(void) {
     return n;
 }
 
+/* 解析输入缓冲为数值。小数点以 0x80 标志打在前一位数字上。
+   为绕开 SDCC 4.4 的优化器 ICE，遍历结构必须保持原样（含 *p &= 0x7f），
+   因此进入前记下点的位置，解析后把标志打回去，使 Fn 长按预览后仍可继续输入。
+   内联指数累加也会被优化器判为死代码，故指数解析单独成函数（见 03 §5.5）。 */
 static float parse_input(void) {
     float v = 0.0f;
     float factor = 10.0f;
@@ -103,8 +109,8 @@ static float parse_input(void) {
             if (factor > 1) {
                 v = v * factor + (*p - '0');
             } else {
-                v = v + (*p - '0') * factor;
-                factor = factor / 10.0f;
+                v += (*p - '0') * factor;
+                factor /= 10;
             }
         }
         if (ch & 0x80) {
@@ -112,8 +118,7 @@ static float parse_input(void) {
         }
         p++;
     }
-    /* 注意：不清空输入缓冲——调用方负责（push_input/binary_op 之后 clear_input()，
-       Fn 长按预览则保持输入不变） */
+    if (dot_pos != 0xFF) mant[dot_pos] |= 0x80;   /* 恢复点标志 */
     if (in_neg) v = -v;
     if (exp_mode) {
         int n = parse_exponent();
@@ -123,24 +128,22 @@ static float parse_input(void) {
     return v;
 }
 
-static void push_input(void) {
-    float v;
-    if (!input_active) return;
-    v = parse_input();
-    clear_input();
+/* 压入一个值：X→Y→Z→T，新值入 X */
+static void push_value(float v) {
     st = sz;
     sz = sy;
     sy = sx;
     sx = v;
 }
 
-static void push_copy(void) { /* Enter 无输入：复制 X */
-    st = sz;
-    sz = sy;
-    sy = sx;
+/* 输入中：解析并入栈，清空输入 */
+static void push_input(void) {
+    if (!input_active) return;
+    push_value(parse_input());
+    clear_input();
 }
 
-static void set_error(const char *code) {
+static void set_error(__code const char *code) {
     err_flag = true;
     clear_input();
     fmt_str(code);
@@ -152,7 +155,7 @@ static void set_error(const char *code) {
    首位恒为符号位，第 2-8 位显示输入的最后 7 个字符——
    输入焦点永远在右侧，且指数部分始终可见。 */
 static void display_input(void) {
-    char buf[24];
+    __xdata static char buf[24];        /* 仅 display_input 使用，无重入 */
     uint8_t p = 0, i, len, start;
     char sign;
     if (in_neg) buf[p++] = '-';
@@ -186,20 +189,18 @@ static void refresh(void) {
 
 /* ---------------- 按键动作 ---------------- */
 
-static void binary_op(int op) { /* 0 +，1 -，2 *，3 / */
+/* 四则运算（0 +，1 −，2 ×，3 ÷）：输入中先入栈，再算 Y op X，结果放 X，栈下沉。
+   除零在入栈之前拦截（栈不变、输入清除）。 */
+static void binary_op(int op) {
     float r;
     if (op == 3 && ((input_active && parse_input() == 0.0f) || (!input_active && sx == 0.0f))) {
-        set_error("E-D0");             /* 除零：在入栈之前拦截，栈与输入均清除 */
+        set_error("E-D0");
         return;
     }
-    if (input_active) {
-        /* 输入中：先入栈（X→Y→Z→T，输入值入 X），再与 Y 运算，等价于 Enter 后按运算键 */
-        push_input();
-    }
-    r = (op == 0) ? sy + sx : (op == 1) ? sy - sx :
-        (op == 2) ? sy * sx : sy / sx;
+    if (input_active) push_input();
+    r = (op == 0) ? sy + sx : (op == 1) ? sy - sx : (op == 2) ? sy * sx : sy / sx;
     if (!math_finite(r)) { set_error("E-0F"); return; }
-    sx = r;                 /* 结果放 X，Y 丢弃（栈下沉） */
+    sx = r;
     sy = sz;
     sz = st;
 }
@@ -213,7 +214,7 @@ static void handle_digit(uint8_t ch) { /* '0'..'9' */
         return;
     }
     if (mant_digit_count() >= 7) return;
-    if (!has_dot) {              /* 整数部分：前导 0 规则 */
+    if (dot_pos == NO_DOT) {     /* 整数部分：前导 0 规则 */
         if (mant_len == 1 && mant[0] == '0') {
             if (ch == '0') return;              /* 00 → 0 */
             mant[0] = (char)ch;                 /* 0 后按非 0：替换 */
@@ -228,14 +229,14 @@ static void handle_digit(uint8_t ch) { /* '0'..'9' */
 }
 
 static void handle_dot(void) {
-    if (exp_mode || has_dot) return;
+    if (exp_mode || dot_pos != NO_DOT) return;
     if (mant_len == 0) {
         mant[0] = '0';
         mant_len = 1;
         mant[1] = 0;
     }
-    mant[mant_len - 1] |= 0x80;  /* 小数点标志打在前一位数字上 */
-    has_dot = true;
+    dot_pos = (uint8_t)(mant_len - 1);
+    mant[dot_pos] |= 0x80;       /* 小数点标志打在前一位数字上 */
     input_active = true;
 }
 
@@ -275,7 +276,7 @@ static void handle_del(void) {
         uint8_t i = mant_len - 1;
         if (mant[i] & 0x80) {
             mant[i] &= 0x7f;
-            has_dot = false;
+            dot_pos = NO_DOT;
         } else {
             mant_len = i;
             mant[mant_len] = 0;
@@ -284,12 +285,19 @@ static void handle_del(void) {
     }
 }
 
-/* Fn：长按（≥ LONG_PRESS_MS）期间显示 7 位有效数字（隐藏指数），松开后恢复；
-   短按则切页。长按期间显示的是 X 的值（输入中则为正在输入的值）。 */
+/* Fn：短按切到下一个 Fn 页（一次性：下一键执行后自动回 Page 0）；
+   长按（≥ LONG_PRESS_MS）期间显示 7 位有效数字（隐藏指数），松开后恢复，不切页。长按期间显示的是 X 的值（输入中则为正在输入的值）。 */
+static void show_page_banner(void) {
+    io_display_clear();
+    io_display_put_char(0, 'F');
+    io_display_put_char(1, (uint8_t)('0' + page));
+    io_display_update();
+}
+
 static void handle_fn(void) {
     unsigned int press_start = io_millis();
     bool held = false;
-    while (io_key()) {
+    while (io_key() != 0xFF) {
         if (!held && io_millis() - press_start >= LONG_PRESS_MS) {
             held = true;
             if (input_active) fmt_value_full(parse_input());
@@ -298,18 +306,27 @@ static void handle_fn(void) {
     }
     wait_ms(20);                          /* 去抖 */
     if (held) {
-        refresh();                        /* 恢复正常显示模式 */
+        if (page != 0) show_page_banner();  /* Fn 页上长按预览：松开后恢复页横幅 */
+        else refresh();
         return;
     }
     page = (uint8_t)((page + 1) % 3);
-    fmt_str(page == 0 ? "F0" : (page == 1 ? "F1" : "F2"));
-    wait_ms(300);
-    refresh();
+    if (page != 0) {
+        show_page_banner();              /* Fn 页：横幅 F1/F2 持续显示，直到下一键执行完回 Page 0 */
+        return;
+    }
+    refresh();                           /* 回 Page 0：直接恢复正常显示 */
 }
 
-static void do_s4(void) { /* S4 短按：MVP 仅 Page 0 的 DEL */
-    if (page == 0) handle_del();
+/* Fn 页为"一次性"（HP 前缀键风格）：Fn 切到 Page 1/2 后，下一个键执行完自动回 Page 0 */
+static void do_s4(void) { /* S4 短按：Page 0 → DEL；Page 1 → C（清除整个输入） */
+    if (page == 0) {
+        handle_del();
+        return;
+    }
+    if (page == 1) clear_input();
     else beep();
+    page = 0;
 }
 
 static const uint8_t digit_for_key[20] = {
@@ -318,12 +335,110 @@ static const uint8_t digit_for_key[20] = {
     '0', 0, 0, 0
 };
 
-static int8_t get_first_key_index(uint32_t key) {
-    int8_t i;
-    for (i = 0; i < 32; i++) {
-        if (key & (1UL << i)) return i;
+/* ---------------- Page 1：数学函数 ---------------- */
+
+/* 输入中先入栈（文档 02 §2.2："输入中先入栈"） */
+static void commit_input(void) {
+    if (input_active) push_input();
+}
+
+/* 把 math_err 映射为错误码并显示；返回 true 表示出错 */
+static bool report_math_err(void) {
+    math_err e = math_err_last();
+    if (e == M_OK) return false;
+    if (e == M_DIV0) set_error("E-D0");
+    else if (e == M_DOMAIN) set_error("E-B0");
+    else set_error("E-0F");
+    return true;
+}
+
+/* 一元函数表：索引与 page1_op 的 0..12 对齐，含 1/X、x² 两个本地函数 */
+static float fn_inv(float x);
+static float fn_sq(float x);
+typedef float (*unary_fn)(float);
+static const unary_fn math_fns[13] = {
+    math_sqrt, math_sin, math_cos, math_tan, math_asin, math_acos, math_atan,
+    fn_inv, fn_sq, math_exp, math_pow10, math_ln, math_log10
+};
+#define FN_FACTORIAL 0xFF   /* x! 单独处理（不在 Page 1 表中，预留给 Page 2） */
+
+/* 本地一元函数：不经过 math_* 入口，须清 last_err 以免沿用上一次的错误码 */
+static float fn_inv(float x) { return 1.0f / x; }   /* 1/0 → Inf，由 math_finite 捕获为 E-0F */
+static float fn_sq(float x) { return x * x; }
+
+/* 一元函数：f(X) → X。先保存旧 X 以便出错时恢复（文档 02 §2.5："运算不执行、栈不变"） */
+static void unary_op(uint8_t fn) {
+    float old;
+    commit_input();
+    old = sx;
+    if (fn == 7 && old == 0.0f) { set_error("E-D0"); return; }   /* 1/0：单独给出 E-D0 */
+    math_clear_err();                /* fn_inv/fn_sq 不经 math_* 入口，在此统一清 */
+    sx = math_fns[fn](old);
+    if (report_math_err()) { sx = old; return; }
+    if (!math_finite(sx)) { sx = old; set_error("E-0F"); }
+}
+
+/* 二元函数：Y op X → X，栈下沉。域检查在入栈之前，出错时栈不变。
+   is_root：Y^(1/X)，根指数 0 → E-D0；负被开方数仅奇整数次根有效（结果取负） */
+static void binary_fn(bool is_root) {
+    float ox, oy;
+    bool neg = false;
+    if (input_active) { ox = parse_input(); oy = sx; }
+    else { ox = sx; oy = sy; }
+    if (is_root) {
+        if (ox == 0.0f) { set_error("E-D0"); return; }
+        if (oy < 0.0f) {
+            if (math_is_int(ox) && (math_trunc(ox) & 1)) neg = true;   /* 奇整数次根 */
+            else { set_error("E-B0"); return; }
+            oy = -oy;
+        }
+        ox = 1.0f / ox;
+    } else if (oy < 0.0f && !math_is_int(ox)) {
+        set_error("E-B0"); return;                 /* 负底非整数次幂 */
     }
-    return -1;
+    commit_input();
+    sx = math_pow(oy, ox);
+    if (report_math_err()) { sx = ox; return; }
+    if (!math_finite(sx)) { sx = ox; set_error("E-0F"); return; }
+    if (neg) sx = -sx;
+    sy = sz;
+    sz = st;
+}
+
+/* 常数 π / e：作为新值入栈。若正在输入，输入值先入栈，再入栈常数：
+   "2 π" 等价于 "2 Enter π" → X=π, Y=2。无输入时与 Enter 后输入常数一致：X=π, Y=原X。 */
+static void push_const(float v) {
+    commit_input();
+    push_value(v);
+}
+
+static void handle_drg(void) {
+    static __code const char names[3][5] = {"DEG", "RAD", "GRAD"};   /* "GRAD" 含 \0 共 5 字节 */
+    uint8_t m = (uint8_t)math_get_angle();
+    if (++m >= 3) m = 0;
+    math_set_angle((angle_mode)m);
+    fmt_str(names[m]);
+    wait_ms(600);
+}
+
+/* Page 1 键 → 操作表（键 1..19）。
+   0..12：一元函数（unary_op 索引）；13：x^y；14：root；15：π；16：e；17：DRG；255：无 */
+static __code const uint8_t page1_op[20] = {
+    255, 15, 16, 255,            /* Fn  π   e   C(S4) */
+    1,   2,  3,  17,             /* SIN COS TAN DRG  */
+    4,   5,  6,  7,              /* ASIN ACOS ATAN 1/X */
+    8,   9,  10, 13,             /* x²  EXP 10^x x^y  */
+    0,  11,  12, 14              /* SQRT LN  LOG  root */
+};
+
+static void handle_page1(uint8_t key_id) {
+    uint8_t op = page1_op[key_id];
+    if (op <= 12) unary_op(op);
+    else if (op == 13) binary_fn(false);
+    else if (op == 14) binary_fn(true);
+    else if (op == 15) push_const(3.14159265f);
+    else if (op == 16) push_const(2.71828183f);
+    else if (op == 17) handle_drg();
 }
 
 static void handle_key(uint8_t key_id) {
@@ -333,8 +448,11 @@ static void handle_key(uint8_t key_id) {
         handle_fn();
         return;
     }
-    if (page != 0) {            /* Fn 页 1/2 尚未实现 */
-        beep();
+    if (page != 0) {            /* Fn 页（一次性）：执行后自动回 Page 0 */
+        if (page == 1) handle_page1(key_id);
+        else beep();            /* Page 2 尚未实现 */
+        page = 0;
+        refresh();
         return;
     }
     switch (key_id) {
@@ -351,7 +469,7 @@ static void handle_key(uint8_t key_id) {
         case 17: handle_dot(); break;
         case 18:
             if (input_active) push_input();
-            else push_copy();
+            else push_value(sx);
             break;
         case 19: binary_op(0); break;  /* + */
         default: break;
@@ -384,27 +502,33 @@ void main(void) {
     clear_input();
     fmt_value(sx);
 
+    /* 版本标识：右上角显示 2 位版本号 0.6 s，用于确认烧录的是哪一版 */
+    io_display_clear();
+    io_display_put_char(0, 'b');
+    io_display_put_char(1, (uint8_t)('0' + FW_VER / 10));
+    io_display_put_char(2, (uint8_t)('0' + FW_VER % 10));
+    io_display_update();
+    wait_ms(600);
+    fmt_value(sx);
+
     /* 上电时开机键仍被按下：等松开再进入主循环 */
-    while (io_key() != 0) { }
+    while (io_key() != 0xFF) { }
 
     for (;;) {
-        uint32_t key;
-        int8_t first;
+        uint8_t first;
         unsigned int last_press = io_millis();
 
-        while ((key = io_key()) == 0) {           /* 等待按键按下 */
+        while ((first = io_key()) == 0xFF) {        /* 等待按键按下（只读一次，用读到的键号） */
             if (io_millis() - last_press > IDLE_MS) power_off();
         }
-
-        first = get_first_key_index(key);
-        if (first < 0 || first >= 20) {           /* 不应发生，防御 */
-            while (io_key()) { }
+        if (first >= 20) {                          /* 不应发生，防御 */
+            while (io_key() != 0xFF) { }
             continue;
         }
 
         if (first == 3) {                         /* S4：长按关机 / 短按 DEL */
             press_start = io_millis();
-            while (io_key()) {
+            while (io_key() != 0xFF) {
                 if (io_millis() - press_start >= LONG_PRESS_MS) {
                     fmt_str("0FF");               /* O 与 0 同段码 */
                     wait_ms(400);
@@ -416,8 +540,8 @@ void main(void) {
             do_s4();
             refresh();
         } else {
-            handle_key((uint8_t)first);
-            while (io_key()) { }                  /* 等待按键释放 */
+            handle_key(first);
+            while (io_key() != 0xFF) { }                  /* 等待按键释放 */
             wait_ms(20);
         }
     }

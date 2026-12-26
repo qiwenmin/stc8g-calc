@@ -18,7 +18,7 @@ void io_display_update(void);
 void io_display_brightness(uint8_t val);
 void io_display_on(bool on);
 
-uint32_t io_key(void);
+uint8_t io_key(void);   /* 第一个按下键的索引 0..19，无键 0xFF */
 
 void io_power_on(bool on);
 

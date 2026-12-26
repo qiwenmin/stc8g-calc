@@ -1,0 +1,79 @@
+#include <stdio.h>
+#include <math.h>
+#include <stdlib.h>
+#include "calc_math.h"
+#ifndef __code
+#define __code
+#endif
+
+static int worst_id = 0; static double worst_err = 0; static int fails = 0; static int count = 0;
+static float last_v;
+static float EE(float v) { last_v = v; return v; }
+static void chk(const char *name, math_err e, float got, double ref) {
+    double err;
+    if (e != M_OK) { printf("  FAIL %-10s unexpected error %d\n", name, e); fails++; return; }
+    double adiff = fabs((double)got - ref);
+    err = adiff / (fabs(ref) > 1.0 ? fabs(ref) : 1.0);   /* |ref|>=1 用相对误差，否则用绝对误差 */
+    count++;
+    if (err > worst_err) { worst_err = err; worst_id = count; }
+    double tol = 1e-5;   /* float(24bit) 下大角度归约的绝对误差 ~ |x|*2^-24 ≈ 1e-6，取 1e-5 为上限 */
+    if (err > tol) { printf("  FAIL %-10s got %.9g ref %.9g relerr %.2e\n", name, got, ref, err); fails++; }
+}
+static void chk_err(const char *name, math_err e, math_err want) {
+    if (e != want) { printf("  FAIL %-10s got err %d want %d\n", name, e, want); fails++; }
+}
+#define T(name, expr, ref) { math_err e = ((expr), math_err_last()); chk(name, e, last_v, (ref)); }
+
+int main(void) {
+    double d;
+    /* sqrt */
+    for (d = 0.001; d < 1e6; d *= 3.7) { float s = math_sqrt((float)d); chk("sqrt", M_OK, s, sqrt(d)); }
+    printf("sqrt worst relerr so far %.2e\n", worst_err);
+    /* trig DEG */
+    math_set_angle(ANG_DEG);
+    for (d = -720; d <= 720; d += 7.5) { if (fmod(fabs(d), 90.0) == 0 && fmod(fabs(d), 180.0) != 0) continue;
+        T("sin", (last_v = math_sin((float)d)), sin(d * M_PI / 180)); T("cos", (last_v = math_cos((float)d)), cos(d * M_PI / 180)); T("tan", (last_v = math_tan((float)d)), tan(d * M_PI / 180)); }
+    for (d = -1; d <= 1; d += 0.05) { T("asin", (last_v = math_asin((float)d)), asin(d) * 180 / M_PI); T("acos", (last_v = math_acos((float)d)), acos(d) * 180 / M_PI); }
+    for (d = -100; d <= 100; d += 3.3) T("atan", (last_v = math_atan((float)d)), atan(d) * 180 / M_PI);
+    { float v; { math_err ee = ((last_v = math_tan(90)), math_err_last()); chk_err("tan90", ee, M_DIV0); } { math_err ee = ((last_v = math_tan(270)), math_err_last()); chk_err("tan270", ee, M_DIV0); } { math_err ee = ((last_v = math_asin(1.5f)), math_err_last()); chk_err("asin1.5", ee, M_DOMAIN); } }
+    printf("DEG worst relerr %.2e\n", worst_err);
+    /* RAD */
+    math_set_angle(ANG_RAD); worst_err = 0;
+    for (d = -4 * M_PI; d <= 4 * M_PI; d += 0.13) { T("sin", (last_v = math_sin((float)d)), sin(d)); T("cos", (last_v = math_cos((float)d)), cos(d)); T("tan", (last_v = math_tan((float)d)), tan(d)); }
+    for (d = -1; d <= 1; d += 0.05) { T("asin", (last_v = math_asin((float)d)), asin(d)); T("acos", (last_v = math_acos((float)d)), acos(d)); }
+    for (d = -100; d <= 100; d += 3.3) T("atan", (last_v = math_atan((float)d)), atan(d));
+    { float v; { math_err ee = ((last_v = math_tan(1.5707964f)), math_err_last()); chk_err("tan(pi/2)", ee, M_DIV0); } }
+    printf("RAD worst relerr %.2e\n", worst_err);
+    /* GRAD */
+    math_set_angle(ANG_GRAD); worst_err = 0;
+    for (d = -400; d <= 400; d += 9.1) { if (fmod(fabs(d), 100.0) == 0) continue; T("sin", (last_v = math_sin((float)d)), sin(d * M_PI / 200)); T("cos", (last_v = math_cos((float)d)), cos(d * M_PI / 200)); T("tan", (last_v = math_tan((float)d)), tan(d * M_PI / 200)); }
+    for (d = -1; d <= 1; d += 0.05) { T("asin", (last_v = math_asin((float)d)), asin(d) * 200 / M_PI); }
+    { float v; { math_err ee = ((last_v = math_tan(100)), math_err_last()); chk_err("tan100", ee, M_DIV0); } }
+    printf("GRAD worst relerr %.2e\n", worst_err);
+    /* ln / exp / log / pow */
+    math_set_angle(ANG_DEG); worst_err = 0;
+    for (d = 1e-10; d < 1e10; d *= 1.37) T("ln", (last_v = math_ln((float)d)), log(d));
+    for (d = 1e-10; d < 1e10; d *= 1.37) T("log10", (last_v = math_log10((float)d)), log10(d));
+    for (d = -40; d <= 40; d += 0.37) T("exp", (last_v = math_exp((float)d)), exp(d));
+    for (d = -30; d <= 30; d += 0.37) T("10^x", (last_v = math_pow10((float)d)), pow(10, d));
+    printf("ln/exp worst relerr %.2e\n", worst_err);
+    { float v; { math_err ee = ((last_v = math_ln(0)), math_err_last()); chk_err("ln0", ee, M_DOMAIN); } { math_err ee = ((last_v = math_ln(-1)), math_err_last()); chk_err("ln-1", ee, M_DOMAIN); } { math_err ee = ((last_v = math_exp(100)), math_err_last()); chk_err("exp100", ee, M_OVERFLOW); } }
+    /* pow */
+    worst_err = 0;
+    T("2^3", (last_v = math_pow(2, 3)), 8); T("2^-3", (last_v = math_pow(2, -3)), 0.125); T("(-2)^3", (last_v = math_pow(-2, 3)), -8); T("(-2)^4", (last_v = math_pow(-2, 4)), 16);
+    T("2^0.5", (last_v = math_pow(2, 0.5f)), sqrt(2)); T("10^pi", (last_v = math_pow(10, 3.14159f)), pow(10, 3.14159)); T("0^0", (last_v = math_pow(0, 0)), 1); T("0^5", (last_v = math_pow(0, 5)), 0);
+    T("e^10", (last_v = math_pow(2.7182818f, 10)), exp(10)); T("1.01^500", (last_v = math_pow(1.01f, 500)), pow(1.01, 500)); T("3^30", (last_v = math_pow(3, 30)), pow(3, 30));
+    { float v; { math_err ee = ((last_v = math_pow(0, -1)), math_err_last()); chk_err("0^-1", ee, M_DIV0); } /* (-2)^0.5 → E-B0 由 main.c binary_fn 在调用前检查，math_pow 本身不再检查 */ { math_err ee = ((last_v = math_pow(10, 100)), math_err_last()); chk_err("10^100", ee, M_OVERFLOW); } }
+    printf("pow worst relerr %.2e\n", worst_err);
+    /* root */
+    worst_err = 0;
+    T("cbrt27", (last_v = math_pow(27, 1.0f/3)), 3); T("cbrt(-8)", (last_v = -math_pow(8, 1.0f/3)), -2); T("5throot", (last_v = math_pow(32, 0.2f)), 2);
+    
+    printf("root worst relerr (via pow) %.2e\n", worst_err);
+    printf("root worst relerr %.2e\n", worst_err);
+    /* factorial */
+    /* factorial: moved to Page 2 */
+    /* factorial moved to Page 2 */
+    printf("\n%d checks, %d failures\n", count, fails);
+    return fails != 0;
+}

@@ -270,16 +270,33 @@ static float fn_inv(float x) { return 1.0f / x; }
 static float fn_sq(float x) { return x * x; }
 
 typedef float (*unary_fn)(float);
-static __code const unary_fn unary_table[14] = {
-    math_sqrt, math_sin, math_cos, math_tan, math_asin, math_acos, math_atan,
-    fn_inv, fn_sq, math_exp, math_pow10, math_ln, math_log10,
-    math_factorial
+/* 基本核表：一元函数原语只算这些。sin/acos/log10/10^x 由词条组合
+   （sin = cos(x−π/2)；acos = π/2 − asin(x)；log10 = ln(x)/ln10；10^x = exp(x·ln10)）。 */
+static __code const unary_fn unary_table[10] = {
+    math_sqrt, math_cos, math_tan, math_asin, math_atan,
+    math_ln, math_exp, fn_inv, fn_sq, math_factorial
 };
 
 static void p_unary(void) {
     math_clear_err();
     fstack[0] = unary_table[param](fstack[0]);
 }
+
+/* X − 当前角度单位的直角（90° / π/2 / 100 gon）：
+   sin(x) = cos(x − π/2) 与 acos(x) = π/2 − asin(x) 共用。 */
+static void p_sub_halfpi(void) {
+    angle_mode m = math_get_angle();
+    fstack[0] -= (m == ANG_RAD) ? 1.5707963f : (m == ANG_GRAD) ? 100.0f : 90.0f;
+}
+
+/* π/2 − X（acos(x) = π/2 − asin(x)） */
+static void p_halfpi_sub(void) {
+    angle_mode m = math_get_angle();
+    fstack[0] = ((m == ANG_RAD) ? 1.5707963f : (m == ANG_GRAD) ? 100.0f : 90.0f) - fstack[0];
+}
+
+static void p_mul_ln10(void) { fstack[0] *= 2.3025851f; }
+static void p_div_ln10(void) { fstack[0] /= 2.3025851f; }
 
 static void p_check(void) {            /* 出错/非有限：恢复旧 X 并报错误码 */
     math_err e = math_err_last();
@@ -367,6 +384,11 @@ typedef __code const prim_fn *cfa_array;   /* 指向 code 空间 CFA 数组首�
 /* 共享词条：参数由 forth_press 经 param 寄存器传入，原语按 param 分派。
    全部 46 个按键动作共用 5 个词条 + 14 个单原语词条。 */
 static __code const void (*const w_unary[])(void) = { p_commit, p_save, p_unary, p_check, p_exit };
+/* 组合词条：param 仍为 p_unary 的核索引（sin→cos、acos→asin、log→ln、10^x→exp） */
+static __code const void (*const w_sin[])(void)   = { p_commit, p_save, p_sub_halfpi, p_unary, p_check, p_exit };
+static __code const void (*const w_acos[])(void)  = { p_commit, p_save, p_unary, p_halfpi_sub, p_check, p_exit };
+static __code const void (*const w_log[])(void)   = { p_commit, p_save, p_unary, p_div_ln10, p_check, p_exit };
+static __code const void (*const w_pow10[])(void) = { p_commit, p_save, p_mul_ln10, p_unary, p_check, p_exit };
 static __code const void (*const w_binop[])(void) = { p_binop, p_exit };
 static __code const void (*const w_digit[])(void) = { p_digit, p_exit };
 static __code const void (*const w_lit[])(void)   = { p_commit, p_lit, p_exit };
@@ -407,15 +429,15 @@ static __code const key_entry key_words[3][20] = {
     },
     { /* Fn 页 1 */
         { NULL, 0 }, { w_lit, 0 }, { w_lit, 1 }, { w_clear, 0 },
-        { w_unary, 1 }, { w_unary, 2 }, { w_unary, 3 }, { w_drg, 0 },
-        { w_unary, 4 }, { w_unary, 5 }, { w_unary, 6 }, { w_unary, 7 },
-        { w_unary, 8 }, { w_unary, 9 }, { w_unary, 10 }, { w_powroot, 0 },
-        { w_unary, 0 }, { w_unary, 11 }, { w_unary, 12 }, { w_powroot, 1 }
+        { w_sin, 1 }, { w_unary, 1 }, { w_unary, 2 }, { w_drg, 0 },
+        { w_unary, 3 }, { w_acos, 3 }, { w_unary, 4 }, { w_unary, 7 },
+        { w_unary, 8 }, { w_unary, 6 }, { w_pow10, 6 }, { w_powroot, 0 },
+        { w_unary, 0 }, { w_unary, 5 }, { w_log, 5 }, { w_powroot, 1 }
     },
     { /* Fn 页 2 */
         { NULL, 0 }, { w_swap, 0 }, { w_drop, 0 }, { w_roll, 0 },
         { w_clx, 0 }, { w_clst, 0 }, { w_int, 0 }, { w_frac, 0 },
-        { w_abs, 0 }, { w_unary, 13 }, { w_beep, 0 }, { w_beep, 0 },
+        { w_abs, 0 }, { w_unary, 9 }, { w_beep, 0 }, { w_beep, 0 },
         { w_beep, 0 }, { w_beep, 0 }, { w_beep, 0 }, { w_beep, 0 },
         { w_beep, 0 }, { w_beep, 0 }, { w_beep, 0 }, { w_beep, 0 }
     }

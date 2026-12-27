@@ -57,32 +57,21 @@ angle_mode math_get_angle(void) { return cur_angle; }
 
 /* ---------------- 内部核（弧度） ---------------- */
 
-/* sin 核：|x| <= pi/2，泰勒 7 项（最高 x^13） */
-static float sin_core(float x) {
-    float x2, term, sum;
-    uint8_t n;
-    /* 5 项：|x| ≤ π/4 时余项 1.8e-9。分母 (2n)(2n+1) 的倒数查表，省去循环内的 int→float 转换与乘法 */
-    static __code const float inv_fact[4] = { 1.0f/6.0f, 1.0f/20.0f, 1.0f/42.0f, 1.0f/72.0f };
-    x2 = x * x;
-    term = x;
-    sum = x;
-    for (n = 0; n < 4; n++) {
-        term = -term * x2 * inv_fact[n];
-        sum = sum + term;
-    }
-    return sum;
-}
-
-/* cos 核：|x| <= pi/4，泰勒 6 项（最高 x^10），余项 < 1e-11 */
+/* cos 核：|x| <= pi/2，泰勒 7 项（最高 x^14），余项 < 1e-10。
+   只保留 cos 一个核：sin(x) = cos(x − π/2) 由 Forth 词条实现。 */
 static float cos_core(float x) {
     float x2, term, sum;
     uint8_t n;
-    /* 5 项：|x| ≤ π/4 时余项 2.5e-8。分母 (2n−1)(2n) 的倒数查表 */
-    static __code const float inv_fact[4] = { 1.0f/2.0f, 1.0f/12.0f, 1.0f/30.0f, 1.0f/56.0f };
+    /* 相邻项比值 1/((2n+1)(2n+2)) 查表：1/2 1/12 1/30 1/56 1/90 1/132 1/182，
+       省去循环内的 int→float 转换与乘法 */
+    static __code const float inv_fact[7] = {
+        1.0f/2.0f, 1.0f/12.0f, 1.0f/30.0f, 1.0f/56.0f,
+        1.0f/90.0f, 1.0f/132.0f, 1.0f/182.0f
+    };
     x2 = x * x;
     term = 1.0f;
     sum = 1.0f;
-    for (n = 0; n < 4; n++) {
+    for (n = 0; n < 7; n++) {
         term = -term * x2 * inv_fact[n];
         sum = sum + term;
     }
@@ -122,34 +111,27 @@ static float rad_to_angle(float r) {
     if (cur_angle == ANG_RAD) return r;
     return r * ((cur_angle == ANG_GRAD) ? RAD2GRAD : RAD2DEG);
 }
-/* 归约结果：sc_sin/sc_cos 为 sin(x)、cos(x)（已含符号），red_q 象限。
-   reduce_angle 一次算出 sin 与 cos（各一次泰勒核），sin/cos/tan 共用。 */
-static float sc_sin, sc_cos;
 
-/* 周期/直角/转弧度系数表：按 cur_angle 索引 */
-/* 当前单位的直角（π/2） */
-static float angle_right_angle(void) {
+/* 当前单位的直角（π/2）：90° / π/2 / 100 gon */
+static float halfpi_angle(void) {
     if (cur_angle == ANG_RAD) return HALF_PI;
     return (cur_angle == ANG_GRAD) ? 100.0f : 90.0f;
 }
 
-/* 周期/直角/转弧度系数表：按 cur_angle 索引 */
-static __code const float ang_period[3]  = { 360.0f, TWO_PI, 400.0f };
-static __code const float ang_quarter[3] = { 90.0f,  HALF_PI, 100.0f };
-static __code const float ang_torad[3]   = { DEG2RAD, 1.0f, GRAD2RAD };
+/* 周期/转弧度系数表：按 cur_angle 索引 */
+static __code const float ang_period[3] = { 360.0f, TWO_PI, 400.0f };
+static __code const float ang_torad[3]  = { DEG2RAD, 1.0f, GRAD2RAD };
 
-/* 求 sin(x)、cos(x)，结果存 sc_sin/sc_cos。
-   1. 取绝对值记符号；按 period 粗归约到一个周期（RAD 用 Cody-Waite）
-   2. 对 quarter 取模得象限 q 与余角 r ∈ [0, quarter)；r > quarter/2 时折回 [−quarter/2, 0)，q++
-   3. 转弧度后 r ∈ [−pi/4, pi/4]，sin_core/cos_core 各算一次，按 q 组合 */
-static void reduce_angle(float x) {
-    float period, quarter, r;
-    int qi, q;
+/* cos(x)：cos 为偶函数取绝对值；按 period 粗归约到 [0, period)（RAD 用 Cody-Waite），
+   再利用 cos(period − x) = −cos(x)、cos(period/2 − x) = −cos(x) 折叠到 [0, π/2]。 */
+static float reduce_cos(float x) {
+    float period, half, r;
+    int qi;
     uint8_t a = (uint8_t)cur_angle;
     bool neg = false;
-    if (x < 0.0f) { neg = true; x = -x; }
+    if (x < 0.0f) x = -x;                  /* cos(−x) = cos(x) */
     period = ang_period[a];
-    quarter = ang_quarter[a];
+    half = period * 0.5f;
     qi = (int)(x / period);
     if (a == ANG_RAD) {
         x = x - (float)qi * TWO_PI_HI;
@@ -159,43 +141,23 @@ static void reduce_angle(float x) {
     }
     if (x >= period) x = x - period;
     if (x < 0.0f) x = x + period;
-    /* 以 quarter 为单位取模：q = 象限，x = 余角 ∈ [0, quarter) */
-    qi = (int)(x / quarter);
-    q = qi & 3;
-    x = x - (float)qi * quarter;
+    if (x > half) x = period - x;          /* [0, half] */
+    if (x > halfpi_angle()) { x = half - x; neg = true; }  /* [0, π/2] */
     r = x * ang_torad[a];
-    if (r > QUARTER_PI) { r = r - HALF_PI; q = (q + 1) & 3; }
-    {
-        float sn = sin_core(r), cs = cos_core(r);
-        float ss, cc;
-        switch (q) {
-            case 0:  ss = sn;       cc = cs;       break;
-            case 1:  ss = cs;       cc = -sn;      break;
-            case 2:  ss = -sn;      cc = -cs;      break;
-            default: ss = -cs;      cc = sn;       break;
-        }
-        sc_sin = neg ? -ss : ss;            /* sin(−x) = −sin(x) */
-        sc_cos = cc;                        /* cos(−x) = cos(x) */
-    }
-}
-
-float math_sin(float x) {
-    last_err = M_OK;
-    reduce_angle(x);
-    return sc_sin;
+    return neg ? -cos_core(r) : cos_core(r);
 }
 
 float math_cos(float x) {
     last_err = M_OK;
-    reduce_angle(x);
-    return sc_cos;
+    return reduce_cos(x);
 }
 
 float math_tan(float x) {
+    float c;
     last_err = M_OK;
-    reduce_angle(x);
-    if (math_absf(sc_cos) < 1e-6f) { last_err = M_DIV0; return 0.0f; }   /* 奇点：90° 奇数倍等 */
-    return sc_sin / sc_cos;
+    c = reduce_cos(x);
+    if (math_absf(c) < 1e-6f) { last_err = M_DIV0; return 0.0f; }   /* 奇点：90° 奇数倍等 */
+    return reduce_cos(x - halfpi_angle()) / c;   /* sin(x) = cos(x − π/2) */
 }
 
 float math_atan(float x) {
@@ -214,12 +176,6 @@ float math_asin(float x) {
     last_err = M_OK;
     if (x < -1.0f || x > 1.0f) { last_err = M_DOMAIN; return 0.0f; }
     return rad_to_angle(asin_rad(x));
-}
-
-float math_acos(float x) {
-    last_err = M_OK;
-    if (x < -1.0f || x > 1.0f) { last_err = M_DOMAIN; return 0.0f; }
-    return angle_right_angle() - rad_to_angle(asin_rad(x));
 }
 
 /* ---------------- 对数 / 指数 ---------------- */
@@ -290,19 +246,6 @@ float math_exp(float x) {
     if (last_err != M_OK) return 0.0f;
     if (!math_finite(r)) { last_err = M_OVERFLOW; return 0.0f; }
     return r;
-}
-
-float math_log10(float x) {
-    float l;
-    last_err = M_OK;
-    l = math_ln(x);
-    if (last_err != M_OK) return 0.0f;
-    return l / LN10;
-}
-
-float math_pow10(float x) {
-    last_err = M_OK;
-    return math_exp(x * LN10);
 }
 
 /* y^x */

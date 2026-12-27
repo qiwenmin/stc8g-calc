@@ -18,9 +18,13 @@ TM1638 驱动 8 位数码管 + 19 键矩阵，另有一个电源键（S4）。
   参数经 `forth_press` 从 `key_words[页][键]` 表取出后由 `param` 寄存器传入。
 - **主循环**（`src/main.c`）只负责按键扫描、Fn/S4 长按（切页/全精度预览/关机）
   与空闲关机，其余动作全部是字典词条。
-- 数学核仍为 `src/calc_math.c`（手写超越函数），经 `unary_table` 函数表调用。
+- 数学核 `src/calc_math.c` 只保留基本核：`exp`/`ln`/`atan`/`sqrt`/`cos`/`tan`
+  与 `pow`/`x!`。`sin`、`acos`、`log10`、`10^x` 全部由 Forth 词条组合实现：
+  `sin(x) = cos(x − π/2)`、`acos(x) = π/2 − asin(x)`、
+  `log10(x) = ln(x)/ln10`、`10^x = exp(x·ln10)`（`cos` 核只做一次归约，
+  `reduce_cos` 折叠到 `[0, π/2]`）。经 `unary_table` 函数表调用。
 
-当前体积 17076 / 17408 B（基线 17349 B）。
+当前体积 16574 / 17408 B（基线 17349 B）。
 
 ## 键盘布局
 

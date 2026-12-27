@@ -23,21 +23,19 @@ float math_scale10(float x, int n);   /* x * 10^n，n 有界循环 */
 float math_sqrt(float x);             /* 牛顿迭代，x >= 0（调用方检查域） */
 
 /* 三角 / 反三角：输入、输出的角度单位由 math_get_angle() 决定。
-   出错时返回值未定义，须检查 math_err_last()。 */
+   出错时返回值未定义，须检查 math_err_last()。
+   sin 与 acos 不在本核：由 Forth 词条组合实现
+   （sin(x) = cos(x − π/2)；acos(x) = π/2 − asin(x)）。 */
 void math_set_angle(angle_mode m);
 angle_mode math_get_angle(void);
-float math_sin(float x);
 float math_cos(float x);
 float math_tan(float x);
 float math_asin(float x);
-float math_acos(float x);
 float math_atan(float x);
 
 /* 对数 / 指数 / 幂 */
 float math_ln(float x);
 float math_exp(float x);
-float math_log10(float x);
-float math_pow10(float x);
 float math_pow(float y, float x);     /* y^x */
 float math_factorial(float x);        /* x!，x 为非负整数 */
 

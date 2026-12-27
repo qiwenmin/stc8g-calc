@@ -5,6 +5,8 @@
          ../../src/calc_math.c ../../src/display_fmt.c mock_io.c -lm -o /tmp/tf && /tmp/tf */
 #include <stdio.h>
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "forth.h"
 #include "calc_math.h"
@@ -36,6 +38,28 @@ static void D(const char *s) {           /* Page 0 数字/小数点 */
 #define P0(k) forth_press(0, k)
 #define P1(k) forth_press(1, k)
 #define P2(k) forth_press(2, k)
+
+static void chk_rel(const char *name, float got, double ref, double reltol) {
+    count++;
+    if (fabs((double)got - ref) > reltol * (fabs(ref) > 1.0 ? fabs(ref) : 1.0)) {
+        printf("  FAIL %-28s got %.9g ref %.9g\n", name, (double)got, ref);
+        fails++;
+    }
+}
+
+/* 经键盘输入数值 v 后执行 page1 的 key；返回实际入栈的 float32 值 */
+static float press_num(double v, int key) {
+    char buf[16]; float parsed;
+    snprintf(buf, sizeof buf, "%.4f", v);
+    { int n = (int)strlen(buf);                    /* 裁掉尾随 0 与小数点，避免科学计数法 */
+      while (n > 1 && buf[n-1] == '0') buf[--n] = 0;
+      if (n > 1 && buf[n-1] == '.') buf[--n] = 0; }
+    parsed = strtof(buf, NULL);
+    if (buf[0] == '-') { D(buf + 1); P0(2); } else D(buf);
+    forth_press(1, key);
+    return parsed;
+}
+
 #define X() forth_stack(0)
 #define Y() forth_stack(1)
 #define Z() forth_stack(2)
@@ -94,6 +118,26 @@ int main(void) {
     R(); D("5"); P0(2); P2(8); chk("ABS -5", X(), 5, 0);
     R(); D("5"); P2(9); chk("5!", X(), 120, 0);
     R(); D("35"); P2(9); chk_true("35! overflow err", forth_err_flag());
+
+    /* ---- 组合词条精度扫掠：sin/acos/log10/10^x 全部经 Forth 词条 ---- */
+    { double d; float x;
+      R(); for (d = -720; d <= 720; d += 30) { x = press_num(d, 4); chk_rel("sin DEG", X(), sin((double)x * M_PI / 180), 1e-5); }
+      R(); for (d = -720; d <= 720; d += 30) { x = press_num(d, 5); chk_rel("cos DEG", X(), cos((double)x * M_PI / 180), 1e-5); }
+      R(); for (d = -720; d <= 720; d += 30) { if (fmod(fabs(d), 180.0) == 90.0) continue; x = press_num(d, 6); chk_rel("tan DEG", X(), tan((double)x * M_PI / 180), 1e-4); }
+      R(); for (d = -1; d <= 1.001; d += 0.1) { x = press_num(d, 9); chk_rel("acos DEG", X(), acos((double)x) * 180 / M_PI, 1e-4); }
+      R(); P1(7); /* -> RAD */
+      for (d = -12.5; d <= 12.5; d += 0.5) { x = press_num(d, 4); chk_rel("sin RAD", X(), sin((double)x), 1e-5); }
+      for (d = -12.5; d <= 12.5; d += 0.5) { x = press_num(d, 5); chk_rel("cos RAD", X(), cos((double)x), 1e-5); }
+      P1(7); /* -> GRAD */
+      for (d = -400; d <= 400; d += 40) { x = press_num(d, 4); chk_rel("sin GRAD", X(), sin((double)x * M_PI / 200), 1e-5); }
+      R(); for (d = -3; d <= 3; d += 0.5) { x = press_num(d, 14); chk_rel("10^x", X(), pow(10, (double)x), 1e-4); }
+    }
+    /* LOG 固定值：输入 1 EE ±|k| = 10^k，LOG 应得 k */
+    { int k; char eb[4]; for (k = -3; k <= 6; k++) {
+        R(); D("1"); P0(1); if (k < 0) P0(2);
+        snprintf(eb, sizeof eb, "%d", k < 0 ? -k : k); D(eb);
+        P1(18); chk_rel("LOG 10^k", X(), k, 1e-4);
+    } }
 
     printf("\n%d checks, %d failures\n", count, fails);
     return fails != 0;

@@ -32,30 +32,28 @@ int main(void) {
     /* trig DEG */
     math_set_angle(ANG_DEG);
     for (d = -720; d <= 720; d += 7.5) { if (fmod(fabs(d), 90.0) == 0 && fmod(fabs(d), 180.0) != 0) continue;
-        T("sin", (last_v = math_sin((float)d)), sin(d * M_PI / 180)); T("cos", (last_v = math_cos((float)d)), cos(d * M_PI / 180)); T("tan", (last_v = math_tan((float)d)), tan(d * M_PI / 180)); }
-    for (d = -1; d <= 1; d += 0.05) { T("asin", (last_v = math_asin((float)d)), asin(d) * 180 / M_PI); T("acos", (last_v = math_acos((float)d)), acos(d) * 180 / M_PI); }
+        T("cos", (last_v = math_cos((float)d)), cos(d * M_PI / 180)); T("tan", (last_v = math_tan((float)d)), tan(d * M_PI / 180)); }
+    for (d = -1; d <= 1; d += 0.05) { T("asin", (last_v = math_asin((float)d)), asin(d) * 180 / M_PI); }
     for (d = -100; d <= 100; d += 3.3) T("atan", (last_v = math_atan((float)d)), atan(d) * 180 / M_PI);
     { float v; { math_err ee = ((last_v = math_tan(90)), math_err_last()); chk_err("tan90", ee, M_DIV0); } { math_err ee = ((last_v = math_tan(270)), math_err_last()); chk_err("tan270", ee, M_DIV0); } { math_err ee = ((last_v = math_asin(1.5f)), math_err_last()); chk_err("asin1.5", ee, M_DOMAIN); } }
     printf("DEG worst relerr %.2e\n", worst_err);
     /* RAD */
     math_set_angle(ANG_RAD); worst_err = 0;
-    for (d = -4 * M_PI; d <= 4 * M_PI; d += 0.13) { T("sin", (last_v = math_sin((float)d)), sin(d)); T("cos", (last_v = math_cos((float)d)), cos(d)); T("tan", (last_v = math_tan((float)d)), tan(d)); }
-    for (d = -1; d <= 1; d += 0.05) { T("asin", (last_v = math_asin((float)d)), asin(d)); T("acos", (last_v = math_acos((float)d)), acos(d)); }
+    for (d = -4 * M_PI; d <= 4 * M_PI; d += 0.13) { T("cos", (last_v = math_cos((float)d)), cos(d)); T("tan", (last_v = math_tan((float)d)), tan(d)); }
+    for (d = -1; d <= 1; d += 0.05) { T("asin", (last_v = math_asin((float)d)), asin(d)); }
     for (d = -100; d <= 100; d += 3.3) T("atan", (last_v = math_atan((float)d)), atan(d));
     { float v; { math_err ee = ((last_v = math_tan(1.5707964f)), math_err_last()); chk_err("tan(pi/2)", ee, M_DIV0); } }
     printf("RAD worst relerr %.2e\n", worst_err);
     /* GRAD */
     math_set_angle(ANG_GRAD); worst_err = 0;
-    for (d = -400; d <= 400; d += 9.1) { if (fmod(fabs(d), 100.0) == 0) continue; T("sin", (last_v = math_sin((float)d)), sin(d * M_PI / 200)); T("cos", (last_v = math_cos((float)d)), cos(d * M_PI / 200)); T("tan", (last_v = math_tan((float)d)), tan(d * M_PI / 200)); }
+    for (d = -400; d <= 400; d += 9.1) { if (fmod(fabs(d), 100.0) == 0) continue; T("cos", (last_v = math_cos((float)d)), cos(d * M_PI / 200)); T("tan", (last_v = math_tan((float)d)), tan(d * M_PI / 200)); }
     for (d = -1; d <= 1; d += 0.05) { T("asin", (last_v = math_asin((float)d)), asin(d) * 200 / M_PI); }
     { float v; { math_err ee = ((last_v = math_tan(100)), math_err_last()); chk_err("tan100", ee, M_DIV0); } }
     printf("GRAD worst relerr %.2e\n", worst_err);
     /* ln / exp / log / pow */
     math_set_angle(ANG_DEG); worst_err = 0;
     for (d = 1e-10; d < 1e10; d *= 1.37) T("ln", (last_v = math_ln((float)d)), log(d));
-    for (d = 1e-10; d < 1e10; d *= 1.37) T("log10", (last_v = math_log10((float)d)), log10(d));
     for (d = -40; d <= 40; d += 0.37) T("exp", (last_v = math_exp((float)d)), exp(d));
-    for (d = -30; d <= 30; d += 0.37) T("10^x", (last_v = math_pow10((float)d)), pow(10, d));
     printf("ln/exp worst relerr %.2e\n", worst_err);
     { float v; { math_err ee = ((last_v = math_ln(0)), math_err_last()); chk_err("ln0", ee, M_DOMAIN); } { math_err ee = ((last_v = math_ln(-1)), math_err_last()); chk_err("ln-1", ee, M_DOMAIN); } { math_err ee = ((last_v = math_exp(100)), math_err_last()); chk_err("exp100", ee, M_OVERFLOW); } }
     /* pow */

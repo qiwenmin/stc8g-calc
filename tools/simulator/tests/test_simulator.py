@@ -1,0 +1,138 @@
+"""模拟器回归测试（标准库 unittest，无第三方依赖）。
+
+运行：
+    python3 -m unittest discover -s tools/simulator/tests -v
+"""
+
+import os
+import struct
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+
+from tools.simulator.cpu import CPU
+from tools.simulator.hexloader import HexError, load_hex, parse_hex
+from tools.simulator.machine import Machine
+from tools.simulator.tm1638 import TM1638
+
+HEX_PATH = os.path.join(
+    os.path.dirname(__file__), "..", "..", "..",
+    ".pio", "build", "STC8G1K17", "firmware.hex")
+
+
+def _hex_record(addr, data, rtype=0):
+    """构造一条校验和正确的 Intel HEX 记录。"""
+    body = bytes([len(data), (addr >> 8) & 0xFF, addr & 0xFF, rtype]) + bytes(data)
+    return ":" + body.hex().upper() + f"{(-sum(body)) & 0xFF:02X}"
+
+
+class TestHexLoader(unittest.TestCase):
+    def test_real_firmware_loads(self):
+        code, _entry = load_hex(HEX_PATH)
+        # 64 KiB 代码映像，未编程字节填充 0xFF
+        self.assertEqual(len(code), 65536)
+        # 复位向量：LJMP GSINIT（0x006B），随后 MOV SP,#0x24 再 LCALL _main
+        self.assertEqual(list(code[:3]), [0x02, 0x00, 0x6B])
+        # Timer2 中断向量 0x63：LJMP _timer2_isr（0x3511）
+        self.assertEqual(list(code[0x63:0x66]), [0x02, 0x35, 0x11])
+        self.assertEqual(code[0x3DB5], 0xFF)
+
+    def test_checksum_error(self):
+        bad = _hex_record(0, [0x01, 0x02])[:-2] + "00"  # 故意破坏校验和
+        with self.assertRaises(HexError):
+            parse_hex(bad + "\n" + _hex_record(0, [], rtype=1) + "\n")
+
+    def test_extended_address(self):
+        text = "\n".join([
+            _hex_record(0, [0x00, 0x00], rtype=4),   # 上位地址 0x0000
+            _hex_record(0, [0x01, 0x02]),
+            _hex_record(0, [0x00, 0x10], rtype=2),   # 段地址 0x0010 -> 基址 0x100
+            _hex_record(0, [0x03, 0x04]),
+            _hex_record(0, [], rtype=1),
+        ]) + "\n"
+        code, _ = parse_hex(text)
+        self.assertEqual(code[0], 0x01)
+        self.assertEqual(code[1], 0x02)
+        self.assertEqual(code[0x100], 0x03)
+
+
+class TestCpuSmoke(unittest.TestCase):
+    def test_reset_runs_gsinit(self):
+        code, _ = load_hex(HEX_PATH)
+        cpu = CPU(code)
+        cpu.reset()
+        for _ in range(100):
+            cpu.step()
+        # GSINIT 已执行：SP 被设为 0x24（见 startup：MOV SP,#0x24 @ 0x6C）
+        self.assertEqual(cpu.read_sfr(0x81), 0x24)
+        self.assertGreater(cpu.pc, 0x6B)
+
+
+class TestTm1638(unittest.TestCase):
+    @staticmethod
+    def _write_byte(tm, byte):
+        for bit in range(8):
+            tm.set_pin(0, 0, (byte >> bit) & 1)   # CLK 低，置 DIO
+            tm.set_pin(0, 1, (byte >> bit) & 1)   # CLK 上升沿锁存
+
+    def test_keyboard_read_command_not_swallowed(self):
+        # 0x42 读键盘命令不得被当作数据命令吞掉（回归测试）：
+        # 否则 _dio_in 不置位，键盘读全部返回 0。
+        tm = TM1638()
+        tm.set_pressed({4})  # 键 '7'：字节 2，bit 2
+        tm.set_pin(0, 0, 0)  # STB 拉低
+        self._write_byte(tm, 0x42)
+        self.assertTrue(tm.dio_driven)
+        # 读 4 字节：CLK 拉低后采样 DIO，拉高推进到下一位
+        out = []
+        for _ in range(4):
+            val = 0
+            for bit in range(8):
+                tm.set_pin(0, 0, 0)  # CLK 下降沿：芯片送出当前位
+                val |= tm.dio_level << bit
+                tm.set_pin(0, 1, 0)  # CLK 上升沿：推进
+            out.append(val)
+        tm.set_pin(1, 1, 0)  # STB 拉高，帧结束
+        self.assertEqual(out[2] & 0x04, 0x04)  # 字节 2 的 bit 2 被置位
+        self.assertEqual(sum(bin(v).count("1") for v in out), 1)
+
+
+class TestMachineEndToEnd(unittest.TestCase):
+    def setUp(self):
+        self.m = Machine(HEX_PATH)
+        self.m.run_until_ms(1500)
+
+    def test_boot_banner_then_zero(self):
+        m = Machine(HEX_PATH)
+        m.run_until_ms(300)
+        self.assertEqual(m.display_text(), "b33     ")
+        m.run_until_ms(1500)
+        self.assertEqual(m.display_text(), " 0.000 00")
+        self.assertTrue(m.powered)
+
+    def test_digit_and_decimal_entry(self):
+        for k, expect in [(12, " 1      "), (17, " 1.      "), (14, " 1.3     ")]:
+            self.m.press(k, hold_ms=120, gap_ms=60)
+            self.m.run_until_ms(self.m.cpu.sim_ms + 150)
+            self.assertEqual(self.m.display_text(), expect)
+
+    def test_enter_pushes_value(self):
+        for k in (12, 17, 14):
+            self.m.press(k, hold_ms=120, gap_ms=60)
+            self.m.run_until_ms(self.m.cpu.sim_ms + 150)
+        self.m.press(18, hold_ms=120, gap_ms=60)  # Enter
+        self.m.run_until_ms(self.m.cpu.sim_ms + 200)
+        self.assertEqual(self.m.display_text(), " 1.300 00")
+        fstack0 = struct.unpack("<f", self.m.cpu.xram[8:12])[0]
+        self.assertAlmostEqual(fstack0, 1.3, places=6)
+
+    def test_addition(self):
+        for k in (12, 17, 14, 18, 13, 18, 19):  # 1.3 ENTER 2 ENTER +
+            self.m.press(k, hold_ms=120, gap_ms=60)
+            self.m.run_until_ms(self.m.cpu.sim_ms + 150)
+        self.assertEqual(self.m.display_text(), " 3.300 00")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,51 @@
+# STC8G 计算器固件模拟器
+
+在 Python 中模拟 STC8G1K17（增强型 8051）的 CPU 与外设，
+直接加载已编译的 `firmware.hex` 并运行真实固件——
+计算器逻辑全部来自固件本身，模拟器不重写任何计算逻辑。
+
+## 组件
+
+| 文件 | 说明 |
+|---|---|
+| `hexloader.py` | Intel HEX 加载器（校验和、扩展地址记录、64 KiB 代码映像） |
+| `cpu.py` | MCS-51 CPU：派发表执行、Timer2 中断、SDCC/STC 扩展编码 |
+| `tm1638.py` | TM1638 数码管/键盘外设模型（位平面、0x42 读键盘） |
+| `machine.py` | CPU + TM1638 + P3 口 + 电源锁存；后台线程实时运行 |
+| `gui.py` | Tkinter 图形界面：七段数码管 + 键盘 |
+
+## 使用
+
+```sh
+pio run                                    # 先编译固件
+python3 -m tools.simulator.gui             # 图形界面（默认固件路径）
+python3 -m tools.simulator.gui <hex>       # 指定固件文件
+```
+
+也可以在代码中使用：
+
+```python
+from tools.simulator.machine import Machine
+
+m = Machine('.pio/build/STC8G1K17/firmware.hex')
+m.run_until_ms(1500)          # 同步运行到 1500 模拟毫秒
+print(m.display_text())       # ' 0.000 00'
+m.press(12, hold_ms=120, gap_ms=60)   # 按键（TM1638 键号）
+```
+
+后台实时模式（GUI 使用）：`m.start()` 后以墙钟节流运行，
+按键 `key_down()` / `key_up()` 的按住时长对应模拟毫秒，
+长按关机（800 ms）与 Fn 长按预览按固件逻辑工作。
+
+## 测试
+
+```sh
+python3 -m unittest discover -s tools/simulator/tests -v
+```
+
+## 已验证行为
+
+- 上电横幅 `b33` → ` 0.000 00`
+- 数字/小数点输入、Enter 入栈、四则运算（如 1.3 + 2 = 3.300）
+- S4 短按 DEL、长按关机、断电后短按上电
+- Timer2 1 ms 中断（`wait_ms`、空闲关机计时）

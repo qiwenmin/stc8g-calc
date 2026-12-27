@@ -6,6 +6,22 @@ TM1638 驱动 8 位数码管 + 19 键矩阵，另有一个电源键（S4）。
 设计文档在 `docs/design/`，硬件分析在 `docs/HARDWARE.md`。
 原版固件快照在 `archive/`（git tag `original-firmware`）。
 
+## 实现架构：最小 Forth + threaded code
+
+固件由一个最小 Forth 解释器驱动（`src/forth.c`）：
+
+- **内循环 NEXT**：从 code 空间的代码域（CFA 函数指针数组）逐个取 CFA 并调用原语；
+  词条是 CFA 数组（threaded code），以 `p_exit` 结束。无名字表、无文本解释。
+- **原语**（约 35 个）：输入编辑、栈操作、`COMMIT/SAVE/CHECK`（一元函数统一骨架）、
+  四则、`x^y`/`root`、DRG、常数等。全部 46 个按键动作共用 5 个共享词条
+  （`w_unary`/`w_binop`/`w_digit`/`w_lit`/`w_powroot`）+ 14 个单原语词条，
+  参数经 `forth_press` 从 `key_words[页][键]` 表取出后由 `param` 寄存器传入。
+- **主循环**（`src/main.c`）只负责按键扫描、Fn/S4 长按（切页/全精度预览/关机）
+  与空闲关机，其余动作全部是字典词条。
+- 数学核仍为 `src/calc_math.c`（手写超越函数），经 `unary_table` 函数表调用。
+
+当前体积 17076 / 17408 B（基线 17349 B）。
+
 ## 键盘布局
 
 Fn 是**一次性前缀键**：按 Fn 切到 Fn 页 1，再按切到 Fn 页 2；

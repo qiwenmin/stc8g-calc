@@ -45,13 +45,6 @@ static void tm1638_write_data(uint8_t addr, uint8_t data) {
 }
 
 // 清除所有显示
-static void tm1638_clear(void) {
-    uint8_t i;
-    for (i = 0; i < 16; i++) {
-        tm1638_write_data(i, 0x00);
-    }
-}
-
 static uint8_t brightness_and_on_off;
 __xdata static uint8_t display_buf[8];
 
@@ -162,12 +155,8 @@ void io_display_put_char(uint8_t pos, uint8_t ch) {
     display_buf[pos & 0x07] = ch;
 }
 
-void io_display_put_dot(uint8_t pos, uint8_t dot) {
-    if (dot) {
-        display_buf[pos & 0x07] |= 0x80;
-    } else {
-        display_buf[pos & 0x07] &= 0x7F;
-    }
+void io_display_put_dot(uint8_t pos) {
+    display_buf[pos & 0x07] |= 0x80;
 }
 
 void io_display_clear(void) {

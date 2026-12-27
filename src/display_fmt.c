@@ -71,7 +71,7 @@ static void show_eng(float av, int d, bool neg, uint8_t ndig) {
     for (i = 0; i < k; i++) {
         io_display_put_char(pos++, (uint8_t)('0' + dig[i]));
     }
-    io_display_put_dot(pos - 1, true);
+    io_display_put_dot(pos - 1);
     for (; i < ndig; i++) {
         io_display_put_char(pos++, (uint8_t)('0' + dig[i]));
     }
@@ -85,7 +85,7 @@ static void show_eng(float av, int d, bool neg, uint8_t ndig) {
     io_display_update();
 }
 
-static void fmt_impl(float v, uint8_t ndig) {
+void fmt_value_ndig(float v, uint8_t ndig) {
     float av;
     int d = 0;
     bool neg;
@@ -109,10 +109,3 @@ static void fmt_impl(float v, uint8_t ndig) {
     show_eng(av, d, neg, ndig);
 }
 
-void fmt_value(float v) {
-    fmt_impl(v, 4);
-}
-
-void fmt_value_full(float v) {
-    fmt_impl(v, 7);
-}

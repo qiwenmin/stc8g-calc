@@ -122,20 +122,16 @@ static float rad_to_angle(float r) {
     if (cur_angle == ANG_RAD) return r;
     return r * ((cur_angle == ANG_GRAD) ? RAD2GRAD : RAD2DEG);
 }
-/* 当前角度单位 → 弧度 */
-static float angle_to_rad(float a) {
-    if (cur_angle == ANG_RAD) return a;
-    return a * ((cur_angle == ANG_GRAD) ? GRAD2RAD : DEG2RAD);
-}
+/* 归约结果：sc_sin/sc_cos 为 sin(x)、cos(x)（已含符号），red_q 象限。
+   reduce_angle 一次算出 sin 与 cos（各一次泰勒核），sin/cos/tan 共用。 */
+static float sc_sin, sc_cos;
+
+/* 周期/直角/转弧度系数表：按 cur_angle 索引 */
 /* 当前单位的直角（π/2） */
 static float angle_right_angle(void) {
     if (cur_angle == ANG_RAD) return HALF_PI;
     return (cur_angle == ANG_GRAD) ? 100.0f : 90.0f;
 }
-
-/* 归约结果：sc_sin/sc_cos 为 sin(x)、cos(x)（已含符号），red_q 象限。
-   reduce_angle 一次算出 sin 与 cos（各一次泰勒核），sin/cos/tan 共用。 */
-static float sc_sin, sc_cos;
 
 /* 周期/直角/转弧度系数表：按 cur_angle 索引 */
 static __code const float ang_period[3]  = { 360.0f, TWO_PI, 400.0f };

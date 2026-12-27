@@ -109,8 +109,9 @@ static float rad_to_angle(float r) {
     return r * ((cur_angle == ANG_GRAD) ? RAD2GRAD : RAD2DEG);
 }
 
-/* 当前单位的直角（π/2）：90° / π/2 / 100 gon */
-static float halfpi_angle(void) {
+/* 当前单位的直角（π/2）：90° / π/2 / 100 gon。供 reduce_cos、math_tan
+   与 Forth 的 sin/acos 组合词条共用。 */
+float math_halfpi(void) {
     if (cur_angle == ANG_RAD) return HALF_PI;
     return (cur_angle == ANG_GRAD) ? 100.0f : 90.0f;
 }
@@ -139,7 +140,7 @@ static float reduce_cos(float x) {
     if (x >= period) x = x - period;
     if (x < 0.0f) x = x + period;
     if (x > half) x = period - x;          /* [0, half] */
-    if (x > halfpi_angle()) { x = half - x; neg = true; }  /* [0, π/2] */
+    if (x > math_halfpi()) { x = half - x; neg = true; }  /* [0, π/2] */
     r = x * ang_torad[a];
     return neg ? -cos_core(r) : cos_core(r);
 }
@@ -154,7 +155,7 @@ float math_tan(float x) {
     last_err = M_OK;
     c = reduce_cos(x);
     if (math_absf(c) < 1e-6f) { last_err = M_DIV0; return 0.0f; }   /* 奇点：90° 奇数倍等 */
-    return reduce_cos(x - halfpi_angle()) / c;   /* sin(x) = cos(x − π/2) */
+    return reduce_cos(x - math_halfpi()) / c;   /* sin(x) = cos(x − π/2) */
 }
 
 float math_atan(float x) {

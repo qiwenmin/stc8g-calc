@@ -278,16 +278,10 @@ static void p_unary(void) {
 
 /* X − 当前角度单位的直角（90° / π/2 / 100 gon）：
    sin(x) = cos(x − π/2) 与 acos(x) = π/2 − asin(x) 共用。 */
-static void p_sub_halfpi(void) {
-    angle_mode m = math_get_angle();
-    fstack[0] -= (m == ANG_RAD) ? 1.5707963f : (m == ANG_GRAD) ? 100.0f : 90.0f;
-}
+static void p_sub_halfpi(void) { fstack[0] -= math_halfpi(); }
 
 /* π/2 − X（acos(x) = π/2 − asin(x)） */
-static void p_halfpi_sub(void) {
-    angle_mode m = math_get_angle();
-    fstack[0] = ((m == ANG_RAD) ? 1.5707963f : (m == ANG_GRAD) ? 100.0f : 90.0f) - fstack[0];
-}
+static void p_halfpi_sub(void) { fstack[0] = math_halfpi() - fstack[0]; }
 
 static void p_mul_ln10(void) { fstack[0] *= 2.3025851f; }
 static void p_div_ln10(void) { fstack[0] /= 2.3025851f; }

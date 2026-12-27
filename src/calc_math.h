@@ -28,6 +28,7 @@ float math_sqrt(float x);             /* 牛顿迭代，x >= 0（调用方检查
    （sin(x) = cos(x − π/2)；acos(x) = π/2 − asin(x)）。 */
 void math_set_angle(angle_mode m);
 angle_mode math_get_angle(void);
+float math_halfpi(void);               /* 当前单位的直角：90° / π/2 / 100 gon */
 float math_cos(float x);
 float math_tan(float x);
 float math_asin(float x);

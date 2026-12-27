@@ -57,17 +57,10 @@ static uint8_t mant_digit_count(void) {
     return n;
 }
 
-static uint8_t pow10_u8(uint8_t e) { uint8_t r = 1; while (e--) r = (uint8_t)(r * 10); return r; }
-
 static int parse_exponent(void) {
-    uint8_t i; uint8_t d; int n = 0;
-    i = expo_len;
-    while (i > 0) {
-        d = (uint8_t)(expo[i - 1] - '0');
-        if (d > 9) d = 0;
-        n = (int)(n + (int)d * pow10_u8(expo_len - i));
-        i--;
-    }
+    uint8_t i; int n = 0;
+    /* expo[] 只会写入数字键 '0'..'9'，正向累乘即可，无需 pow10 辅助函数 */
+    for (i = 0; i < expo_len; i++) n = n * 10 + (expo[i] - '0');
     return n;
 }
 

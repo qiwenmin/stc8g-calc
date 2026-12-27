@@ -456,10 +456,12 @@ static void forth_run(cfa_array entry) {
 }
 
 void forth_press(uint8_t page, uint8_t key_id) {
-    key_entry e;
+    cfa_array entry;
     if (page > 2 || key_id >= 20) return;
     err_flag = false;                       /* 错误后任意键恢复 */
-    e = key_words[page][key_id];
-    if (e.entry) { param = e.param; forth_run(e.entry); }
+    /* 直接按字段读 __code 表（DPTR/movc），不复制结构体，
+       避免唯一一处 __memcpy 调用（连带 __gptrget/__gptrput 共 202 B 库代码）。 */
+    entry = key_words[page][key_id].entry;
+    if (entry) { param = key_words[page][key_id].param; forth_run(entry); }
     forth_refresh();
 }

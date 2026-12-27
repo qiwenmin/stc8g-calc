@@ -223,7 +223,7 @@ static void p_commit(void) { if (input_active) push_input(); }
 static void p_clear_input(void) { clear_input(); }
 
 
-static void p_digit(void) { handle_digit(param); }
+static void p_digit(void) { handle_digit((uint8_t)('0' + param)); }
 static void p_dot(void) { handle_dot(); }
 static void p_chs(void) { handle_chs(); }
 static void p_ee(void) { handle_ee(); }
@@ -356,14 +356,11 @@ typedef void (*prim_fn)(void);
 typedef __code const prim_fn *cfa_array;   /* 指向 code 空间 CFA 数组首元素 */
 
 /* ================================================================
- * 字典：词条 = code 空间的 CFA（函数指针）数组。
- *   colon 词条：[p_colon, ...原语..., p_exit]
- *   单原语词条：[原语, p_exit]
- * 一元函数全部共用 COMMIT / SAVE / CHECK 三个原语，
- * 词条本身只有 6 个 CFA（12 B）。
+ * 字典：colon 词条 = code 空间的 CFA（函数指针）数组，以 p_exit 结束；
+ * 单原语词条不设数组，经 prims[] 表直接调用（见下方键位表）。
+ * 一元函数全部共用 COMMIT / SAVE / CHECK 三个原语，词条本身只有 6 个 CFA。
  * ================================================================ */
-/* 共享词条：参数由 forth_press 经 param 寄存器传入，原语按 param 分派。
-   全部 46 个按键动作共用 5 个词条 + 14 个单原语词条。 */
+/* colon 词条：参数由 forth_press 经 param 寄存器传入，原语按 param 分派。 */
 static __code const void (*const w_unary[])(void) = { p_commit, p_save, p_unary, p_check, p_exit };
 /* 组合词条：param 仍为 p_unary 的核索引（sin→cos、acos→asin、log→ln、10^x→exp） */
 static __code const void (*const w_sin[])(void)   = { p_commit, p_save, p_sub_halfpi, p_unary, p_check, p_exit };
@@ -375,52 +372,49 @@ static __code const void (*const w_digit[])(void) = { p_digit, p_exit };
 static __code const void (*const w_lit[])(void)   = { p_commit, p_lit, p_exit };
 static __code const void (*const w_powroot[])(void) = { p_pow_root, p_exit };
 
-static __code const void (*const w_dot[])(void)   = { p_dot, p_exit };
-static __code const void (*const w_chs[])(void)   = { p_chs, p_exit };
-static __code const void (*const w_ee[])(void)    = { p_ee, p_exit };
-static __code const void (*const w_del[])(void)   = { p_del, p_exit };
-static __code const void (*const w_clear[])(void) = { p_clear_input, p_exit };
-static __code const void (*const w_enter[])(void) = { p_enter, p_exit };
-static __code const void (*const w_int[])(void)   = { p_int, p_exit };
-static __code const void (*const w_frac[])(void)  = { p_frac, p_exit };
-static __code const void (*const w_abs[])(void)   = { p_abs, p_exit };
-static __code const void (*const w_swap[])(void)  = { p_swap, p_exit };
-static __code const void (*const w_drop[])(void)  = { p_drop, p_exit };
-static __code const void (*const w_roll[])(void)  = { p_roll, p_exit };
-static __code const void (*const w_clx[])(void)   = { p_clx, p_exit };
-static __code const void (*const w_clst[])(void)  = { p_clst, p_exit };
-static __code const void (*const w_drg[])(void)   = { p_drg, p_exit };
-static __code const void (*const w_beep[])(void)  = { p_beep, p_exit };
-
 /* ================================================================
- * 键位表：[页][key_id] → {词条，参数}。键 0（Fn）由 main.c 处理，表中为 NULL。
+ * 键位表：[页][key_id] → 一字节编码。键 0（Fn）由 main.c 处理，编码 0xFF。
+ *   bit7=0：colon 词条，低 4 位 = colon_words 索引，高 4 位 = param
+ *           （数字键 0..9；一元函数为 unary_table 索引；
+ *            四则 0+ 1− 2× 3÷；常数 0=π 1=e；x^y/root 0/1）
+ *   高 nibble 为 0xA：单原语，低 4 位 = prims 索引（param 恒为 0）
+ *           （colon 的 param ≤ 9，高 nibble ≤ 9，与 0xA 不重叠）
  * 布局与原 handle_key / page1_op / page2_op 完全一致。
- * 参数：数字键为 '0'..'9'；一元函数为 unary_table 索引；
- *       四则为 0+ 1− 2× 3÷；常数为 0=π 1=e；x^y/root 为 0/1。
  * ================================================================ */
-typedef struct { cfa_array entry; uint8_t param; } key_entry;
+#define KB(colon_idx, param) ((uint8_t)(((param) << 4) | (colon_idx)))
+#define KB_PRIM(prim_idx)    ((uint8_t)(0xA0 | (prim_idx)))
+#define KB_NONE              0xFF
 
-static __code const key_entry key_words[3][20] = {
+static __code const cfa_array colon_words[9] = {
+    w_unary, w_sin, w_acos, w_log, w_pow10, w_binop, w_digit, w_lit, w_powroot
+};
+static __code const prim_fn prims[16] = {
+    p_dot, p_chs, p_ee, p_del, p_clear_input, p_enter,
+    p_int, p_frac, p_abs, p_swap, p_drop, p_roll,
+    p_clx, p_clst, p_drg, p_beep
+};
+
+static __code const uint8_t key_bytes[3][20] = {
     { /* Page 0 */
-        { NULL, 0 }, { w_ee, 0 }, { w_chs, 0 }, { w_del, 0 },
-        { w_digit, '7' }, { w_digit, '8' }, { w_digit, '9' }, { w_binop, 3 },
-        { w_digit, '4' }, { w_digit, '5' }, { w_digit, '6' }, { w_binop, 2 },
-        { w_digit, '1' }, { w_digit, '2' }, { w_digit, '3' }, { w_binop, 1 },
-        { w_digit, '0' }, { w_dot, 0 }, { w_enter, 0 }, { w_binop, 0 }
+        KB_NONE, KB_PRIM(2), KB_PRIM(1), KB_PRIM(3),
+        KB(6, 7), KB(6, 8), KB(6, 9), KB(5, 3),
+        KB(6, 4), KB(6, 5), KB(6, 6), KB(5, 2),
+        KB(6, 1), KB(6, 2), KB(6, 3), KB(5, 1),
+        KB(6, 0), KB_PRIM(0), KB_PRIM(5), KB(5, 0)
     },
     { /* Fn 页 1 */
-        { NULL, 0 }, { w_lit, 0 }, { w_lit, 1 }, { w_clear, 0 },
-        { w_sin, 1 }, { w_unary, 1 }, { w_unary, 2 }, { w_drg, 0 },
-        { w_unary, 3 }, { w_acos, 3 }, { w_unary, 4 }, { w_unary, 7 },
-        { w_unary, 8 }, { w_unary, 6 }, { w_pow10, 6 }, { w_powroot, 0 },
-        { w_unary, 0 }, { w_unary, 5 }, { w_log, 5 }, { w_powroot, 1 }
+        KB_NONE, KB(7, 0), KB(7, 1), KB_PRIM(4),
+        KB(1, 1), KB(0, 1), KB(0, 2), KB_PRIM(14),
+        KB(0, 3), KB(2, 3), KB(0, 4), KB(0, 7),
+        KB(0, 8), KB(0, 6), KB(4, 6), KB(8, 0),
+        KB(0, 0), KB(0, 5), KB(3, 5), KB(8, 1)
     },
     { /* Fn 页 2 */
-        { NULL, 0 }, { w_swap, 0 }, { w_drop, 0 }, { w_roll, 0 },
-        { w_clx, 0 }, { w_clst, 0 }, { w_int, 0 }, { w_frac, 0 },
-        { w_abs, 0 }, { w_unary, 9 }, { w_beep, 0 }, { w_beep, 0 },
-        { w_beep, 0 }, { w_beep, 0 }, { w_beep, 0 }, { w_beep, 0 },
-        { w_beep, 0 }, { w_beep, 0 }, { w_beep, 0 }, { w_beep, 0 }
+        KB_NONE, KB_PRIM(9), KB_PRIM(10), KB_PRIM(11),
+        KB_PRIM(12), KB_PRIM(13), KB_PRIM(6), KB_PRIM(7),
+        KB_PRIM(8), KB(0, 9), KB_PRIM(15), KB_PRIM(15),
+        KB_PRIM(15), KB_PRIM(15), KB_PRIM(15), KB_PRIM(15),
+        KB_PRIM(15), KB_PRIM(15), KB_PRIM(15), KB_PRIM(15)
     }
 };
 
@@ -443,12 +437,17 @@ static void forth_run(cfa_array entry) {
 }
 
 void forth_press(uint8_t page, uint8_t key_id) {
-    cfa_array entry;
+    uint8_t e;
     if (page > 2 || key_id >= 20) return;
     err_flag = false;                       /* 错误后任意键恢复 */
-    /* 直接按字段读 __code 表（DPTR/movc），不复制结构体，
-       避免唯一一处 __memcpy 调用（连带 __gptrget/__gptrput 共 202 B 库代码）。 */
-    entry = key_words[page][key_id].entry;
-    if (entry) { param = key_words[page][key_id].param; forth_run(entry); }
+    e = key_bytes[page][key_id];
+    if (e == KB_NONE) { forth_refresh(); return; }   /* Fn 由 main.c 处理 */
+    if (e >= 0xA0) {
+        prim_fn fn = prims[e & 0x0F];
+        fn();
+    } else {
+        param = e >> 4;
+        forth_run(colon_words[e & 0x0F]);
+    }
     forth_refresh();
 }

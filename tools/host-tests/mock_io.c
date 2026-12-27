@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2025-2026 BG1REN <bg1ren@qsl.net> */
+
 #include "io.h"
 uint8_t cap_buf[8];
 void io_display_clear(void) { int i; for (i = 0; i < 8; i++) cap_buf[i] = 0; }

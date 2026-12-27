@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2025-2026 BG1REN <bg1ren@qsl.net>
 Import("env")
 
 # PlatformIO 的 intel_mcs51 平台只把 build_flags 传给编译器（CCFLAGS），不传给链接器。

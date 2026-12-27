@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2025-2026 BG1REN <bg1ren@qsl.net> */
+
 #include <stdio.h>
 #include <math.h>
 #include <stdlib.h>

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2025-2026 BG1REN <bg1ren@qsl.net>
 """生成计算器键帽纸（9mm × 9mm）的 PDF 打印文档。
 
 版式：每个键帽纸 10×10 mm。

@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2025-2026 BG1REN <bg1ren@qsl.net> */
+
 /* Forth 字典行为测试：在主机上编译 src/forth.c + calc_math.c + display_fmt.c，
    经 forth_press() 模拟按键（页/key_id 布局见 forth.c 的 key_words 表）。
    运行：

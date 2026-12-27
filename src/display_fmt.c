@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2025-2026 BG1REN <bg1ren@qsl.net> */
+
 #include "display_fmt.h"
 #include "io.h"
 #include <stdint.h>

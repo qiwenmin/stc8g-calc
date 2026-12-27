@@ -40,13 +40,14 @@ PAGE_LABELS = [
 ]
 
 # 七段位：bit0=a bit1=b bit2=c bit3=d bit4=e bit5=f bit6=g bit7=小数点
-SEG_NAMES = "abcdefg"
-DIGIT_W, DIGIT_H = 44, 76
-THICK = 9
 ON_COLOR = "#ff5030"
 OFF_COLOR = "#2a1512"
 BG_COLOR = "#101010"
-DOT_R = 4.5
+
+# 默认布局尺寸（与 minsize 的关系：minsize 略小于默认，缩小不破坏布局）
+DEFAULT_W, DEFAULT_H = 488, 538
+MIN_W, MIN_H = 440, 480
+DISPLAY_ASPECT = 436 / 92  # 显示画布宽高比（按 8 位数码管排版）
 
 
 def _seg_polygon(cx, cy, horizontal, length, thick):
@@ -62,15 +63,21 @@ def _seg_polygon(cx, cy, horizontal, length, thick):
 
 
 class SevenSegmentDisplay(tk.Canvas):
-    """8 位七段显示：直接绘制 TM1638 的段字节。"""
+    """8 位七段显示：直接绘制 TM1638 的段字节，几何随画布尺寸缩放。"""
 
     def __init__(self, master, digits=8):
         self.digits = digits
         self.segments = [0x00] * digits
         self.on = True
-        w = digits * DIGIT_W + (digits - 1) * 10 + 14
-        super().__init__(master, width=w, height=DIGIT_H + 16,
+        super().__init__(master, width=int(436), height=int(92),
                          bg=BG_COLOR, highlightthickness=0)
+        self._draw()
+
+    def set_size(self, width, height):
+        """随窗口缩放：改画布尺寸并按新几何重绘。"""
+        if self.winfo_width() == int(width) and self.winfo_height() == int(height):
+            return
+        self.config(width=int(width), height=int(height))
         self._draw()
 
     def update_segments(self, segments, on=True):
@@ -80,51 +87,60 @@ class SevenSegmentDisplay(tk.Canvas):
 
     def _draw(self):
         self.delete("all")
-        x0 = 7
+        w = max(self.winfo_width(), 40)
+        h = max(self.winfo_height(), 30)
+        pad_x = max(4, w * 0.02)
+        pad_y = max(4, h * 0.08)
+        pitch = (w - 2 * pad_x) / self.digits
+        dig_w = pitch * 0.80
+        dig_h = h - 2 * pad_y
+        thick = max(2.0, dig_w * 0.22)
+        half_h = dig_h / 2
+        horiz_len = dig_w - thick * 1.2
+        vert_len = half_h - thick * 0.6
+        dot_r = max(2.0, thick * 0.5)
         for i in range(self.digits):
-            cx = x0 + DIGIT_W // 2 + i * (DIGIT_W + 10)
-            cy = 8 + DIGIT_H // 2
+            cx = pad_x + pitch * (i + 0.5)
+            cy = pad_y + dig_h / 2
             seg = self.segments[i] if i < len(self.segments) else 0
             if not self.on:
                 seg = 0
-            half_h = DIGIT_H / 2
-            horiz_len = DIGIT_W - THICK * 1.2
-            vert_len = half_h - THICK * 0.6
             centers = {
-                "a": (cx, cy - half_h + THICK / 2),
+                "a": (cx, cy - half_h + thick / 2),
                 "g": (cx, cy),
-                "d": (cx, cy + half_h - THICK / 2),
-                "f": (cx - DIGIT_W / 2 + THICK / 2, cy - half_h / 2),
-                "b": (cx + DIGIT_W / 2 - THICK / 2, cy - half_h / 2),
-                "e": (cx - DIGIT_W / 2 + THICK / 2, cy + half_h / 2),
-                "c": (cx + DIGIT_W / 2 - THICK / 2, cy + half_h / 2),
+                "d": (cx, cy + half_h - thick / 2),
+                "f": (cx - dig_w / 2 + thick / 2, cy - half_h / 2),
+                "b": (cx + dig_w / 2 - thick / 2, cy - half_h / 2),
+                "e": (cx - dig_w / 2 + thick / 2, cy + half_h / 2),
+                "c": (cx + dig_w / 2 - thick / 2, cy + half_h / 2),
             }
-            for j, name in enumerate(SEG_NAMES):
+            for j, name in enumerate("abcdefg"):
                 pts = _seg_polygon(*centers[name],
-                                    name in "agd", horiz_len if name in "agd" else vert_len,
-                                    THICK)
+                                    name in "agd",
+                                    horiz_len if name in "agd" else vert_len,
+                                    thick)
                 color = ON_COLOR if (seg >> j) & 1 else OFF_COLOR
                 self.create_polygon(pts, fill=color, outline="")
-            if seg & 0x80:
-                self.create_oval(cx + DIGIT_W / 2 + 2, cy + half_h - 5,
-                                 cx + DIGIT_W / 2 + 2 + 2 * DOT_R,
-                                 cy + half_h - 5 + 2 * DOT_R,
-                                 fill=ON_COLOR, outline="")
-            else:
-                self.create_oval(cx + DIGIT_W / 2 + 2, cy + half_h - 5,
-                                 cx + DIGIT_W / 2 + 2 + 2 * DOT_R,
-                                 cy + half_h - 5 + 2 * DOT_R,
-                                 fill=OFF_COLOR, outline="")
+            dot_x = cx + dig_w / 2 + thick * 0.5
+            dot_y = cy + half_h - thick * 0.5
+            self.create_oval(dot_x, dot_y, dot_x + 2 * dot_r, dot_y + 2 * dot_r,
+                             fill=ON_COLOR if seg & 0x80 else OFF_COLOR,
+                             outline="")
 
 
 class CalculatorApp(tk.Tk):
     def __init__(self, hex_path):
         super().__init__()
         self.title("STC8G 计算器模拟器")
+        self.geometry(f"{DEFAULT_W}x{DEFAULT_H}")
+        self.minsize(MIN_W, MIN_H)  # 防止缩小到破坏布局
         self.machine = Machine(hex_path)
         self.page = 0
         self._fn_press_wall = None
+        self._last_size = (0, 0)  # 上次缩放时的窗口尺寸
         self._build_ui()
+        self.update_idletasks()
+        self._apply_size()  # 首帧即按实际窗口尺寸排版，避免先画 1x1
         self.machine.start()
         self.after(30, self._refresh)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -132,29 +148,32 @@ class CalculatorApp(tk.Tk):
     def _build_ui(self):
         self.config(bg="#222")
         self.display = SevenSegmentDisplay(self)
-        self.display.pack(padx=12, pady=(12, 8))
+        self.display.pack(padx=12, pady=(12, 8), fill="x")
 
         self.status = tk.Label(self, text="", fg="#888", bg="#222",
                                font=("Consolas", 9))
         self.status.pack()
 
         frame = tk.Frame(self, bg="#222")
-        frame.pack(padx=12, pady=10)
+        frame.pack(padx=12, pady=10, fill="both", expand=True)
+        for r in range(5):
+            frame.rowconfigure(r, weight=1)
+        for c in range(4):
+            frame.columnconfigure(c, weight=1)
         self.buttons = []
         for key_id in range(20):
-            btn = tk.Button(frame, text=PAGE_LABELS[0][key_id], width=8,
-                            height=2, font=("Consolas", 12),
-                            activebackground="#446", relief=tk.RAISED,
-                            bd=2)
-            btn.grid(row=key_id // 4, column=key_id % 4, padx=3, pady=3)
+            btn = tk.Button(frame, text=PAGE_LABELS[0][key_id], font=("Consolas", 12),
+                            activebackground="#446", relief=tk.RAISED, bd=2)
+            btn.grid(row=key_id // 4, column=key_id % 4, padx=3, pady=3,
+                     sticky="nsew")
             btn.bind("<ButtonPress-1>", self._make_press(key_id))
             btn.bind("<ButtonRelease-1>", self._make_release(key_id))
             self.buttons.append(btn)
 
-        reset_btn = tk.Button(self, text="复位", width=10, height=1,
-                              font=("Consolas", 11))
+        reset_btn = tk.Button(self, text="复位", font=("Consolas", 11))
         reset_btn.pack(pady=(0, 10))
         reset_btn.bind("<ButtonPress-1>", lambda e: self._reset())
+        self._reset_btn = reset_btn
 
     def _make_press(self, key_id):
         def handler(_event):
@@ -192,7 +211,24 @@ class CalculatorApp(tk.Tk):
         self.machine.reset()
         self.machine.start()
 
+    def _apply_size(self):
+        """窗口尺寸变化时：数码管画布按宽高比缩放，按钮/状态字体随之缩放。"""
+        w, h = self.winfo_width(), self.winfo_height()
+        if w < 100 or h < 100 or (w, h) == self._last_size:
+            return
+        self._last_size = (w, h)
+        # 数码管：占满可用宽度（减去 pack 的 padx），高度按宽高比
+        disp_w = max(120, w - 24)
+        self.display.set_size(disp_w, max(40, int(disp_w / DISPLAY_ASPECT)))
+        # 字体按窗口宽度相对默认值的比例缩放（钳制 1.0..2.0）
+        scale = min(2.0, max(1.0, w / DEFAULT_W))
+        for btn in self.buttons:
+            btn.configure(font=("Consolas", max(10, round(12 * scale))))
+        self.status.configure(font=("Consolas", max(8, round(9 * scale))))
+        self._reset_btn.configure(font=("Consolas", max(10, round(11 * scale))))
+
     def _refresh(self):
+        self._apply_size()
         segments, display_on, _brightness, powered, sim_ms, _instr = (
             self.machine.snapshot())
         self.display.update_segments(segments, on=display_on and powered)

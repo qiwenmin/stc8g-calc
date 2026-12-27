@@ -7,4 +7,4 @@ void io_display_update(void) { }
 
 static unsigned int fake_ms = 0;
 unsigned int io_millis(void) { return fake_ms += 1; }   /* 每次调用前进 1 ms，wait_ms 可返回 */
-void io_buzzer(bool on) { (void)on; }
+void io_beep(void) { }

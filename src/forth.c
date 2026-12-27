@@ -37,12 +37,6 @@ void wait_ms(unsigned int ms) {
     while (io_millis() - start < ms) { }
 }
 
-static void beep(void) {
-    io_buzzer(true);
-    wait_ms(100);
-    io_buzzer(false);
-}
-
 /* ================================================================
  * 输入解析（行为与原 main.c 相同）
  * ================================================================ */
@@ -120,7 +114,7 @@ static void set_error(__code const char *code) {
     err_flag = true;
     clear_input();
     fmt_str(code);
-    beep();
+    io_beep();
 }
 
 static void display_input(void) {
@@ -366,7 +360,7 @@ static void p_drg(void) {
     wait_ms(600);
 }
 
-static void p_beep(void) { beep(); }
+static void p_beep(void) { io_beep(); }
 
 static __code const float const_table[2] = { 3.14159265f, 2.71828183f };
 static void p_lit(void) { push_value(const_table[param]); }

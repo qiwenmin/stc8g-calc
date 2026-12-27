@@ -22,7 +22,7 @@ uint8_t io_key(void);   /* 第一个按下键的索引 0..19，无键 0xFF */
 
 void io_power_on(bool on);
 
-void io_buzzer(bool on);
+void io_beep(void);      /* 无源蜂鸣器鸣叫 100 ms（阻塞） */
 
 unsigned int io_millis(void);
 void timer2_isr(void) __interrupt (12);

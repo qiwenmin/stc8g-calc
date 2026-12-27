@@ -8,6 +8,13 @@
 #define TM1638_CLK P3_5
 #define TM1638_STB P3_6
 
+/* 无源蜂鸣器（LS1）：P3.3 输出方波，低电平期间 Q1（PNP）导通。单一频率、单一时长，
+   纯循环延时，不用定时器：内层空转一次迭代 = djnz + 2 nop = 6 个时钟，BUZZ_SPIN 次凑成
+   半周期 125 µs（≈4 kHz）；外层固定 BUZZ_PERIODS 个周期 = 100 ms。 */
+#define BUZZ_HALF_US   125
+#define BUZZ_PERIODS   (100000UL / (2 * BUZZ_HALF_US))               /* 400 */
+#define BUZZ_SPIN      ((F_CPU / 1000UL) * BUZZ_HALF_US / 6000UL)      /* 230 */
+
 // 命令定义
 #define TM1638_CMD1    0x40    // 数据命令设置
 #define TM1638_CMD2    0xC0    // 地址命令设置
@@ -122,7 +129,7 @@ void io_init(void) {
     // 初始化IO口：P3.3蜂鸣器、P3.4~P3.6 TM1638 推挽输出；P3.7 输出保持电源接通。
     P3M0 = 0x80 | (1 << 3);
     P3M1 = 0x00;
-    P3_3 = 1;       // 蜂鸣器关断（低电平有效）
+    P3_3 = 1;       // 蜂鸣器静止（Q1 截止）
     P3_7 = 1;       // 保持电源接通
 
     // 右上角按钮：设置 P3.2 为准双向输入（默认就是输入，只需要配置成带上拉）
@@ -219,8 +226,19 @@ void io_power_on(bool on) {
     }
 }
 
-void io_buzzer(bool on) {
-    P3_3 = on ? 0 : 1;  // 低电平有效
+static void half_period(void) {
+    uint8_t i;
+    for (i = 0; i < BUZZ_SPIN; i++) { __asm__("nop"); __asm__("nop"); }
+}
+
+void io_beep(void) {
+    uint16_t n;
+    for (n = 0; n < BUZZ_PERIODS; n++) {
+        P3_3 = 0;
+        half_period();
+        P3_3 = 1;
+        half_period();
+    }
 }
 
 static volatile unsigned int timestamp_ms = 0;

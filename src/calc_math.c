@@ -60,21 +60,17 @@ angle_mode math_get_angle(void) { return cur_angle; }
 /* cos 核：|x| <= pi/2，泰勒 7 项（最高 x^14），余项 < 1e-10。
    只保留 cos 一个核：sin(x) = cos(x − π/2) 由 Forth 词条实现。 */
 static float cos_core(float x) {
-    float x2, term, sum;
+    float x2, sum;
     uint8_t n;
-    /* 相邻项比值 1/((2n+1)(2n+2)) 查表：1/2 1/12 1/30 1/56 1/90 1/132 1/182，
-       省去循环内的 int→float 转换与乘法 */
-    static __code const float inv_fact[7] = {
-        1.0f/2.0f, 1.0f/12.0f, 1.0f/30.0f, 1.0f/56.0f,
-        1.0f/90.0f, 1.0f/132.0f, 1.0f/182.0f
+    /* Horner：系数 (-1)^k/(2k)!，自最高次起逐次 sum = sum*x² + c[k]，
+       每迭代一次浮点乘法（旧比值递推需两次）；7 项余项 < 1e-10。 */
+    static __code const float coef[8] = {
+        -1.0f/87178291200.0f, 1.0f/479001600.0f, -1.0f/3628800.0f, 1.0f/40320.0f,
+        -1.0f/720.0f, 1.0f/24.0f, -1.0f/2.0f, 1.0f
     };
     x2 = x * x;
-    term = 1.0f;
-    sum = 1.0f;
-    for (n = 0; n < 7; n++) {
-        term = -term * x2 * inv_fact[n];
-        sum = sum + term;
-    }
+    sum = coef[0];
+    for (n = 1; n < 8; n++) sum = sum * x2 + coef[n];
     return sum;
 }
 
@@ -84,7 +80,7 @@ static float cos_core(float x) {
    3. 泰勒 6 项，再乘 4。sqrt 复用 math_sqrt（LN+EXP），比内联牛顿除法便宜 */
 static float atan_core(float x) {
     bool neg = false, invert = false;
-    float x2, term, sum, r;
+    float x2, q, r;
     uint8_t n;
     if (x < 0.0f) { neg = true; x = -x; }
     if (x > 1.0f) { x = 1.0f / x; invert = true; }
@@ -92,16 +88,17 @@ static float atan_core(float x) {
         x = x / (1.0f + math_sqrt(1.0f + x * x));
     }
     x2 = x * x;
-    term = x;
-    sum = x;
+    /* Horner：atan(x) = x·(1 − x²/3 + x⁴/5 − … − x¹⁰/11)，自最高次起逐次
+       q = q*x² + c[k]，每迭代一次浮点乘法（旧递推需两次）。系数已含因子 4，
+       末尾只需一次乘法 r = x*q。 */
     {
-        static __code const float inv_odd[5] = { 1.0f/3.0f, 1.0f/5.0f, 1.0f/7.0f, 1.0f/9.0f, 1.0f/11.0f };
-        for (n = 0; n < 5; n++) {
-            term = -term * x2;
-            sum = sum + term * inv_odd[n];
-        }
+        static __code const float coef[6] = {
+            -4.0f/11.0f, 4.0f/9.0f, -4.0f/7.0f, 4.0f/5.0f, -4.0f/3.0f, 4.0f
+        };
+        q = coef[0];
+        for (n = 1; n < 6; n++) q = q * x2 + coef[n];
+        r = x * q;
     }
-    r = 4.0f * sum;
     if (invert) r = HALF_PI - r;
     return neg ? -r : r;
 }
@@ -182,18 +179,20 @@ float math_asin(float x) {
 
 /* ln 核：f ∈ [1,2)，z = (f-1)/(f+1) ∈ [0, 1/3)，ln(f) = 2*(z + z^3/3 + ... + z^15/15) */
 static float ln_core(float f) {
-    float z, z2, term, sum;
+    float z, z2, p;
     uint8_t n;
+    /* Horner：ln(f) = z·(2 + 2z²/3 + … + 2z¹²/13)，自最高次起逐次
+       p = p*z² + c[k]，每迭代一次浮点乘法（旧递推需两次）。系数已含因子 2，
+       末尾只需一次乘法 return z*p。7 项余项 1.5e-8。 */
+    static __code const float coef[7] = {
+        2.0f/13.0f, 2.0f/11.0f, 2.0f/9.0f, 2.0f/7.0f,
+        2.0f/5.0f, 2.0f/3.0f, 2.0f
+    };
     z = (f - 1.0f) / (f + 1.0f);
     z2 = z * z;
-    term = z;
-    sum = z;
-    for (n = 0; n < 6; n++) {                 /* 7 项：|z| ≤ 1/3 时余项 1.5e-8。1/(2n+3) 查表 */
-        static __code const float inv_odd[6] = { 1.0f/3.0f, 1.0f/5.0f, 1.0f/7.0f, 1.0f/9.0f, 1.0f/11.0f, 1.0f/13.0f };
-        term = term * z2;
-        sum = sum + term * inv_odd[n];
-    }
-    return 2.0f * sum;
+    p = coef[0];
+    for (n = 1; n < 7; n++) p = p * z2 + coef[n];
+    return z * p;
 }
 
 float math_ln(float x) {
@@ -208,27 +207,26 @@ float math_ln(float x) {
     return (float)k * LN2 + ln_core(v.f);
 }
 
-/* exp 核：x = k*ln2 + r, r ∈ [-0.35, 0.35]；e^r 泰勒 10 项；再乘 2^k */
+/* exp 核：x = k*ln2 + r, r ∈ [-0.35, 0.35]；e^r 用 Horner 求值（至 r⁷/7!）；再乘 2^k */
 static float exp_core(float x) {
-    float r, term, sum;
+    float r, sum;
     int k;
-    uint8_t i;
     k = (int)(x / LN2 + (x >= 0.0f ? 0.5f : -0.5f));     /* round */
     /* Cody-Waite：k*ln2 拆成 hi（尾数低位为 0，乘整数无舍入）+ lo 两次相减 */
     r = x - (float)k * LN2_HI;
     r = r - (float)k * LN2_LO;
-    /* 泰勒 9 项（e^r = 1 + r + r²/2! + … + r⁹/9!）。
-       循环变量用 uint8_t，除数从 __code 表读：SDCC 4.4 在 --stack-auto + --nogcse 下
+    /* Horner：e^r = 1 + r + r²/2! + … + r⁷/7!，自最高次起逐次 sum = sum*r + c[k]，
+       每迭代一次浮点乘法（旧递推需两次）。|r| ≤ 0.35 时余项 5.6e-9。
+       循环变量用 uint8_t、系数从 __code 表读：SDCC 4.4 在 --stack-auto + --nogcse 下
        把 int 循环变量 n 与比较常量 9 分配到同一栈槽，(float)n 读到垃圾值使 sum 变 NaN。 */
     {
-        static __code const float inv_n[7] = { 1.0f, 0.5f, 0.33333333f, 0.25f, 0.2f, 0.16666667f, 0.14285715f };
+        static __code const float coef[8] = {
+            1.0f/5040.0f, 1.0f/720.0f, 1.0f/120.0f, 1.0f/24.0f,
+            1.0f/6.0f, 1.0f/2.0f, 1.0f, 1.0f
+        };
         uint8_t i;
-        term = 1.0f;
-        sum = 1.0f;
-        for (i = 0; i < 7; i++) {                /* 7 项：|r| ≤ 0.35 时余项 7.6e-9 */
-            term = term * r * inv_n[i];
-            sum = sum + term;
-        }
+        sum = coef[0];
+        for (i = 1; i < 8; i++) sum = sum * r + coef[i];
     }
     if (k > 127 || k < -127) { last_err = M_OVERFLOW; return 0.0f; }
     /* 2^k 直接构造 float 位模式（指数域 = k+127），一次乘法 */

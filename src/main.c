@@ -12,7 +12,7 @@
 /* 主循环只负责：上电初始化、按键扫描、Fn/S4 长按（切页/全精度预览/关机）、
    空闲关机。其余一切按键动作都是 forth.c 字典中的词条。 */
 
-#define FW_VER 32            /* 开机右上角显示 "b32" 0.6 s；每次改固件递增，用于确认烧录版本 */
+#define FW_VER 33            /* 开机右上角显示 "b33" 0.6 s；每次改固件递增，用于确认烧录版本 */
 #define LONG_PRESS_MS 800
 #define IDLE_MS 60000            /* 空闲 60 s 关机；io_millis 为 16 位（65.5 s 回绕），
                                   无符号减法在回绕时仍正确，但阈值不能超过 65535 */
@@ -69,9 +69,9 @@ void main(void) {
 
     forth_init();
     page = 0;
-    forth_refresh();
 
-    /* 版本标识：右上角显示 2 位版本号 0.6 s，用于确认烧录的是哪一版 */
+    /* 版本标识：右上角显示 2 位版本号 0.6 s，用于确认烧录的是哪一版。
+       上电首屏直接显示版本，不先 forth_refresh() 一次初始值（" 0.000 00"）。 */
     io_display_clear();
     io_display_put_char(0, 'b');
     io_display_put_char(1, (uint8_t)('0' + FW_VER / 10));

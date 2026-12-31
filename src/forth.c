@@ -95,8 +95,9 @@ static float parse_input(void) {
 
 static void push_value(float v) { fstack[3] = fstack[2]; fstack[2] = fstack[1]; fstack[1] = fstack[0]; fstack[0] = v; }
 
-/* Y ← Z，Z ← T（二元运算与 DROP/ROLL 的栈下沉共用） */
-static void shift_down(void) { fstack[1] = fstack[2]; fstack[2] = fstack[3]; }
+/* 栈下沉：Y ← Z，Z ← T，T ← 0（二元运算与 DROP/ROLL 共用，
+   与 HP 约定一致：T 只由上推填入，下沉后底部置 0 而非复制） */
+static void shift_down(void) { fstack[1] = fstack[2]; fstack[2] = fstack[3]; fstack[3] = 0.0f; }
 
 static void push_input(void) {
     if (!input_active) return;
@@ -342,7 +343,7 @@ static void p_swap(void) {
 }
 static void p_drop(void) {
     p_commit();
-    fstack[0] = fstack[1]; shift_down(); fstack[3] = 0.0f;
+    fstack[0] = fstack[1]; shift_down();   /* T 由 shift_down 置 0（HP 约定） */
 }
 static void p_roll(void) {
     float t; p_commit();
@@ -426,7 +427,7 @@ static __code const void (*const w_seed[])(void)        = { p_seed, p_exit };
 /* RNDI：X ← INT(lo + (hi−lo+1)·u)，lo=Y（先推）、hi=X（后推），
    u 由 RND 压入。SWAP 后 p_save 暂存 lo，SUB/one/ADD 得宽度、
    RND/MUL 得偏移、p_recall 取回 lo、ADD 加 lo、INT 截断。
-   栈效果与二元运算一致：(x', 旧 Z, 旧 T, 旧 T)，Z/T 保留。
+   栈效果与二元运算一致：(x', 旧 Z, 旧 T, 0)，Z/T 保留。
    不做域检查（组合语义），浮点舍入极端情况下结果可能超出 hi
    （见设计 05 §3）。 */
 static __code const void (*const w_rndi[])(void)        = {

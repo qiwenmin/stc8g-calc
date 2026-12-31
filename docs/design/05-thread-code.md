@@ -1,6 +1,8 @@
 # 设计 05：键位功能全部走线程码
 
-- 状态：**已实现**（分支 `feat/thread-code`，FW_VER 38）
+- 状态：**已实现**（分支 `feat/thread-code`，FW_VER 39）
+- **修订（FW_VER 39）**：`shift_down` 下沉后 T 置 0（HP 约定），
+  二元运算/`RNDI` 栈效果改为 `(x', 旧 Z, 旧 T, 0)`。
 - **修订（FW_VER 38）**：`w_rndi` 改用 `p_save`/`p_recall` 暂存 `lo`，
   栈效果改为与二元运算一致的 `(x', 旧 Z, 旧 T, 旧 T)`（原版会把
   Z/T 覆盖为 `lo`）；`p_3rd` 删除。
@@ -54,13 +56,14 @@ Y←X、X←v；二元运算后 `shift_down`：Y←Z、Z←T、T 不变）：
 | 步骤 | X | Y | Z | T | 说明 |
 |---|---|---|---|---|---|
 | SWAP, SAVE | lo | hi | z | t | 暂存 lo |
-| SUB | hi−lo | z | t | t | |
-| one, ADD | hi−lo+1 | z | t | t | 宽度 |
-| RND, MUL | (hi−lo+1)·u | z | t | t | 偏移 |
-| RECALL, ADD | lo + 偏移 | z | t | t | |
-| INT | 结果 | z | t | t | |
+| SUB | hi−lo | z | t | 0 | |
+| one, ADD | hi−lo+1 | z | t | 0 | 宽度 |
+| RND, MUL | (hi−lo+1)·u | z | t | 0 | 偏移 |
+| RECALL, ADD | lo + 偏移 | z | t | 0 | |
+| INT | 结果 | z | t | 0 | |
 
-栈效果与二元运算一致：`(x', 旧 Z, 旧 T, 旧 T)`，Z/T 保留。
+栈效果与二元运算一致：`(x', 旧 Z, 旧 T, 0)`，Z/T 保留（`shift_down`
+下沉后 T 置 0，`push_value` 时又以 `T ← Z` 顶回，见下表 T 列）。
 
 线程码里 `param` 是单寄存器、词条执行中不能改，故新增三个专用小
 原语：`p_add`/`p_sub`/`p_mul`（直调 `p_binop_core`，各 6 B）、

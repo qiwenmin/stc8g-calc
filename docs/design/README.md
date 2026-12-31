@@ -8,7 +8,8 @@
 |---|---|---|
 | [01-numerics.md](01-numerics.md) | 数值表示与运算（7 位有效数字：SDCC `float` + 手写超越函数、输入/显示、基本运算、精度与 Flash 预算） | 草稿（7 位版），待评审：由 28 位自研表示改为 `float`（用户决定 7 位有效数字） |
 | [02-operations-and-keyboard.md](02-operations-and-keyboard.md) | 支持的操作集与键盘布局（主页面 + 2 个 Fn 页、右列恒定、S4 三用、输入与电源规则） | 草稿，待评审 |
-| [04-random.md](04-random.md) | 随机数：`RND`/`SEED`（xorshift32、种子与区间决策） | 已实现（FW_VER 35） |
+| [04-random.md](04-random.md) | 随机数：`RND`/`RNDI`/`SEED`（xorshift32、种子与区间决策） | 已实现（FW_VER 36） |
+| [05-thread-code.md](05-thread-code.md) | 键位功能全部走 colon 线程码：编码分段、组合词条与 `RNDI` 线程码 | 已实现（FW_VER 36） |
 | （待写） | RPN 栈与主循环（栈语义、Fn 页、错误处理、电源管理） | 未开始 |
 | （待写） | 构建与验证（工具链选项、测试向量、Flash/RAM 预算复核） | 未开始 |
 

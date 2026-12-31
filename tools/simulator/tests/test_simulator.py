@@ -34,9 +34,9 @@ class TestHexLoader(unittest.TestCase):
         self.assertEqual(len(code), 65536)
         # 复位向量：LJMP GSINIT（0x006B），随后 MOV SP,#0x24 再 LCALL _main
         self.assertEqual(list(code[:3]), [0x02, 0x00, 0x6B])
-        # Timer2 中断向量 0x63：LJMP _timer2_isr（0x36F8）
-        self.assertEqual(list(code[0x63:0x66]), [0x02, 0x36, 0xF8])
-        self.assertEqual(code[0x3FA8], 0xFF)
+        # Timer2 中断向量 0x63：LJMP _timer2_isr（0x3787）
+        self.assertEqual(list(code[0x63:0x66]), [0x02, 0x37, 0x87])
+        self.assertEqual(code[0x4037], 0xFF)
 
     def test_checksum_error(self):
         bad = _hex_record(0, [0x01, 0x02])[:-2] + "00"  # 故意破坏校验和
@@ -106,7 +106,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_boot_banner_then_zero(self):
         m = Machine(HEX_PATH)
         m.run_until_ms(300)
-        self.assertEqual(m.display_text(), "b35     ")
+        self.assertEqual(m.display_text(), "b36     ")
         m.run_until_ms(1500)
         self.assertEqual(m.display_text(), " 0.000 00")
         self.assertTrue(m.powered)
@@ -147,11 +147,11 @@ class TestMachineEndToEnd(unittest.TestCase):
             self._press(0); self._press(0); self._press(12)
             self.assertEqual(self.m.display_text(), expect)
 
-    def test_random_int_recipe(self):
-        # 无 RNDI：SEED 42 后 RND 6 × 1 + INT（INT(1+6u)）= 1
+    def test_random_int_range(self):
+        # SEED 42 后 1 ENTER 6 Fn Fn 2（RNDI 线程码）：首个结果 1，∈[1,6] 整数
         for k in (8, 13, 0, 0, 14):
             self._press(k)
-        for k in (0, 0, 12, 10, 11, 12, 19, 0, 0, 6):
+        for k in (12, 18, 14, 0, 0, 13):
             self._press(k)
         self.assertEqual(self.m.display_text(), " 1.000 00")
 
@@ -164,8 +164,8 @@ class TestGuiLabels(unittest.TestCase):
         self.assertEqual(len(PAGE_LABELS), 3)
         for page in PAGE_LABELS:
             self.assertEqual(len(page), 20)
-        # Fn 页 2：第 4 行 S13 RND / S14 预留 / S15 SEED / S16 预留
-        self.assertEqual(PAGE_LABELS[2][12:16], ["RND", "·", "SEED", "·"])
+        # Fn 页 2：第 4 行 S13 RND / S14 RNDI / S15 SEED / S16 预留
+        self.assertEqual(PAGE_LABELS[2][12:16], ["RND", "RNDI", "SEED", "·"])
 
 
 class TestMachineResetThrottling(unittest.TestCase):

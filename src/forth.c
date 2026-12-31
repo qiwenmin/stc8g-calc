@@ -242,6 +242,11 @@ static void p_enter(void) {
 static void p_binop_core(uint8_t op);
 static void p_binop(void) { p_binop_core(param); }
 
+/* 专用四则原语：线程码里不能改 param 寄存器，组合词条（RNDI）直接用它们 */
+static void p_add(void) { p_binop_core(0); }
+static void p_sub(void) { p_binop_core(1); }
+static void p_mul(void) { p_binop_core(2); }
+
 static void p_binop_core(uint8_t op) { /* 0 +  1 −  2 ×  3 ÷ */
     float r;
     if (op == 3 && ((input_active && parse_input() == 0.0f) || (!input_active && fstack[0] == 0.0f))) {
@@ -367,6 +372,10 @@ static void p_seed(void) {
 
 static void p_beep(void) { io_beep(); }
 
+/* RNDI 组合词条用的辅助原语：推 1（字面数）、取 Z 入栈（栈旋转辅助） */
+static void p_one(void)  { push_value(1.0f); }
+static void p_3rd(void)  { push_value(fstack[2]); }
+
 static __code const float const_table[2] = { 3.14159265f, 2.71828183f };
 static void p_lit(void) { push_value(const_table[param]); }
 
@@ -374,8 +383,8 @@ typedef void (*prim_fn)(void);
 typedef __code const prim_fn *cfa_array;   /* 指向 code 空间 CFA 数组首元素 */
 
 /* ================================================================
- * 字典：colon 词条 = code 空间的 CFA（函数指针）数组，以 p_exit 结束；
- * 单原语词条不设数组，经 prims[] 表直接调用（见下方键位表）。
+ * 字典：全部键位功能均为 colon 词条 = code 空间的 CFA（函数指针）
+ * 数组，以 p_exit 结束；按压按键即 forth_run 执行词条。
  * 一元函数全部共用 COMMIT / SAVE / CHECK 三个原语，词条本身只有 6 个 CFA。
  * ================================================================ */
 /* colon 词条：参数由 forth_press 经 param 寄存器传入，原语按 param 分派。 */
@@ -389,51 +398,77 @@ static __code const void (*const w_binop[])(void) = { p_binop, p_exit };
 static __code const void (*const w_digit[])(void) = { p_digit, p_exit };
 static __code const void (*const w_lit[])(void)   = { p_commit, p_lit, p_exit };
 static __code const void (*const w_powroot[])(void) = { p_pow_root, p_exit };
+/* 单原语词条：输入键与栈/状态键，各自只有一条原语 + p_exit */
+static __code const void (*const w_dot[])(void)         = { p_dot, p_exit };
+static __code const void (*const w_chs[])(void)         = { p_chs, p_exit };
+static __code const void (*const w_ee[])(void)          = { p_ee, p_exit };
+static __code const void (*const w_del[])(void)         = { p_del, p_exit };
+static __code const void (*const w_clear_input[])(void) = { p_clear_input, p_exit };
+static __code const void (*const w_enter[])(void)       = { p_enter, p_exit };
+static __code const void (*const w_int[])(void)         = { p_int, p_exit };
+static __code const void (*const w_frac[])(void)        = { p_frac, p_exit };
+static __code const void (*const w_abs[])(void)         = { p_abs, p_exit };
+static __code const void (*const w_swap[])(void)        = { p_swap, p_exit };
+static __code const void (*const w_drop[])(void)        = { p_drop, p_exit };
+static __code const void (*const w_roll[])(void)        = { p_roll, p_exit };
+static __code const void (*const w_clx[])(void)         = { p_clx, p_exit };
+static __code const void (*const w_clst[])(void)        = { p_clst, p_exit };
+static __code const void (*const w_drg[])(void)         = { p_drg, p_exit };
+static __code const void (*const w_beep[])(void)        = { p_beep, p_exit };
+static __code const void (*const w_rnd[])(void)         = { p_rnd, p_exit };
+static __code const void (*const w_seed[])(void)        = { p_seed, p_exit };
+/* RNDI：X ← INT(lo + (hi−lo+1)·u)，lo=Y（先推）、hi=X（后推），
+   u 由 RND 产生。COMMIT 后 Enter 复制 hi、RND 生成 u、SWAP/3RD 把 lo
+   保存在 Z、SUB/one/ADD 得宽度、SWAP/MUL 得偏移、ADD 加 lo、INT 截断。
+   Y 保留为 lo（与旧 C 版 shift_down 不同）。不做域检查（组合语义），
+   浮点舍入极端情况下结果可能超出 hi（见设计 05 §3）。 */
+static __code const void (*const w_rndi[])(void)        = {
+    p_commit, p_enter, p_rnd, p_swap, p_3rd, p_sub,
+    p_one, p_add, p_swap, p_mul, p_add, p_int, p_exit
+};
 
 /* ================================================================
  * 键位表：[页][key_id] → 一字节编码。键 0（Fn）由 main.c 处理，编码 0xFF。
- *   bit7=0：colon 词条，低 4 位 = colon_words 索引，高 4 位 = param
- *           （数字键 0..9；一元函数为 unary_table 索引；
+ *   bit7=0 且 e < 0xA0：带参数词条，低 4 位 = colon_words 索引（0..8），
+ *           高 4 位 = param（数字键 0..9；一元函数为 unary_table 索引；
  *            四则 0+ 1− 2× 3÷；常数 0=π 1=e；x^y/root 0/1）
- *   e ≥ 0xA0：单原语，索引 = e − 0xA0（prims[]，param 恒为 0）
- *           （colon 的 param ≤ 9、高 nibble ≤ 9，编码 ≤ 0x9F，与 0xA0 不重叠）
+ *           （param ≤ 9 时 e ≤ 0x98，不与 0xA0 段重叠）
+ *   e ≥ 0xA0：无参数词条，索引 = 9 + (e − 0xA0)，param 恒为 0
+ * 全部键位均经 forth_run 执行词条；不再有 prims[] 直调路径。
  * 布局与原 handle_key / page1_op / page2_op 完全一致。
  * ================================================================ */
 #define KB(colon_idx, param) ((uint8_t)(((param) << 4) | (colon_idx)))
-#define KB_PRIM(prim_idx)    ((uint8_t)(0xA0 | (prim_idx)))
+#define KBW(word_idx)        ((uint8_t)(0xA0 | ((word_idx) - 9)))
 #define KB_NONE              0xFF
 
-static __code const cfa_array colon_words[9] = {
-    w_unary, w_sin, w_acos, w_log, w_pow10, w_binop, w_digit, w_lit, w_powroot
-};
-static __code const prim_fn prims[18] = {
-    p_dot, p_chs, p_ee, p_del, p_clear_input, p_enter,
-    p_int, p_frac, p_abs, p_swap, p_drop, p_roll,
-    p_clx, p_clst, p_drg, p_beep,
-    p_rnd, p_seed
+static __code const cfa_array colon_words[28] = {
+    w_unary, w_sin, w_acos, w_log, w_pow10, w_binop, w_digit, w_lit, w_powroot,
+    w_dot, w_chs, w_ee, w_del, w_clear_input, w_enter,
+    w_int, w_frac, w_abs, w_swap, w_drop, w_roll,
+    w_clx, w_clst, w_drg, w_beep, w_rnd, w_seed, w_rndi
 };
 
 static __code const uint8_t key_bytes[3][20] = {
     { /* Page 0 */
-        KB_NONE, KB_PRIM(2), KB_PRIM(1), KB_PRIM(3),
+        KB_NONE, KBW(11), KBW(10), KBW(12),
         KB(6, 7), KB(6, 8), KB(6, 9), KB(5, 3),
         KB(6, 4), KB(6, 5), KB(6, 6), KB(5, 2),
         KB(6, 1), KB(6, 2), KB(6, 3), KB(5, 1),
-        KB(6, 0), KB_PRIM(0), KB_PRIM(5), KB(5, 0)
+        KB(6, 0), KBW(9), KBW(14), KB(5, 0)
     },
     { /* Fn 页 1 */
-        KB_NONE, KB(7, 0), KB(7, 1), KB_PRIM(4),
-        KB(1, 1), KB(0, 1), KB(0, 2), KB_PRIM(14),
+        KB_NONE, KB(7, 0), KB(7, 1), KBW(13),
+        KB(1, 1), KB(0, 1), KB(0, 2), KBW(23),
         KB(0, 3), KB(2, 3), KB(0, 4), KB(0, 7),
         KB(0, 8), KB(0, 6), KB(4, 6), KB(8, 0),
         KB(0, 0), KB(0, 5), KB(3, 5), KB(8, 1)
     },
-    { /* Fn 页 2：S13/S15 为 RND/SEED（设计 04），其余预留蜂鸣 */
-        KB_NONE, KB_PRIM(9), KB_PRIM(10), KB_PRIM(11),
-        KB_PRIM(12), KB_PRIM(13), KB_PRIM(6), KB_PRIM(7),
-        KB_PRIM(8), KB(0, 9), KB_PRIM(15), KB_PRIM(15),
-        KB_PRIM(16), KB_PRIM(15), KB_PRIM(17), KB_PRIM(15),
-        KB_PRIM(15), KB_PRIM(15), KB_PRIM(15), KB_PRIM(15)
+    { /* Fn 页 2：S13/S14/S15 为 RND/RNDI/SEED（设计 04/05），其余预留蜂鸣 */
+        KB_NONE, KBW(18), KBW(19), KBW(20),
+        KBW(21), KBW(22), KBW(15), KBW(16),
+        KBW(17), KB(0, 9), KBW(24), KBW(24),
+        KBW(25), KBW(27), KBW(26), KBW(24),
+        KBW(24), KBW(24), KBW(24), KBW(24)
     }
 };
 
@@ -462,8 +497,7 @@ void forth_press(uint8_t page, uint8_t key_id) {
     e = key_bytes[page][key_id];
     if (e == KB_NONE) { forth_refresh(); return; }   /* Fn 由 main.c 处理 */
     if (e >= 0xA0) {
-        prim_fn fn = prims[e - 0xA0];
-        fn();
+        forth_run(colon_words[9 + (e - 0xA0)]);
     } else {
         param = e >> 4;
         forth_run(colon_words[e & 0x0F]);

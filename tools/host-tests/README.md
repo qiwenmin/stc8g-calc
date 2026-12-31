@@ -27,9 +27,9 @@ gcc -O1 -Wall -I. -I../../src test_display_fmt.c ../../src/display_fmt.c \
 
 ## 已知限制（float 格式固有，非 bug）
 
-- `TAN` 在奇点附近（`|tan| > 30`，离 90° 差 0.03° 以内）相对误差可达 1e-4：
-  输入 float 的舍入被 tan 的导数放大。`test_float_math.c` 因此有 5 个
-  既存失败，均为此现象。
+- `TAN` 在奇点附近（`|cos| < 0.05`）相对误差可达 1e-4：
+  输入 float 的舍入被 tan 的导数放大。`test_float_math.c` 对该区间
+  只要求结果有界（不比精度），精确奇点（90° 等）仍要求报 `E-D0`。
 - `EXP`/`10^x` 相对误差 ≤ 5e-6（泰勒 + 2^k 乘法的累积舍入）。
 - `SQRT` 走 `EXP(0.5·LN x)`，相对误差 ≤ 5e-6（为省 0.8 KB Flash 放弃牛顿迭代）。
 

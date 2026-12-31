@@ -350,7 +350,6 @@ void math_random_seed(uint32_t seed) {
    高 5 位与旧字节 1 的低 3 位，依次类推（见设计 04 §3） */
 static void xs_shl13(void) {
     uint8_t b0 = rs0, b1 = rs1, b2 = rs2;
-    rs0 ^= 0;
     rs1 ^= (uint8_t)(b0 << 5);
     rs2 ^= (uint8_t)((b0 >> 3) | (b1 << 5));
     rs3 ^= (uint8_t)((b1 >> 3) | (b2 << 5));

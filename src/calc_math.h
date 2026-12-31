@@ -24,7 +24,7 @@ float math_absf(float x);
 bool math_is_int(float x);            /* |x| < 32768 且无小数部分 */
 int math_trunc(float x);              /* 整数部分，调用方须先 math_is_int */
 float math_scale10(float x, int n);   /* x * 10^n，n 有界循环 */
-float math_sqrt(float x);             /* 牛顿迭代，x >= 0（调用方检查域） */
+float math_sqrt(float x);             /* 经 LN/EXP 核实现，x >= 0（调用方检查域） */
 
 /* 三角 / 反三角：输入、输出的角度单位由 math_get_angle() 决定。
    出错时返回值未定义，须检查 math_err_last()。

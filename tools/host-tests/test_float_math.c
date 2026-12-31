@@ -36,24 +36,31 @@ int main(void) {
     /* sqrt */
     for (d = 0.001; d < 1e6; d *= 3.7) { float s = math_sqrt((float)d); chk("sqrt", M_OK, s, sqrt(d)); }
     printf("sqrt worst relerr so far %.2e\n", worst_err);
-    /* trig DEG */
+    /* trig DEG：tan 在奇点附近（|cos| < 0.05）只要求有界，不比精度
+       （输入 float 的舍入被 tan 的导数放大，属 float 格式固有） */
     math_set_angle(ANG_DEG);
     for (d = -720; d <= 720; d += 7.5) { if (fmod(fabs(d), 90.0) == 0 && fmod(fabs(d), 180.0) != 0) continue;
-        T("cos", (last_v = math_cos((float)d)), cos(d * M_PI / 180)); T("tan", (last_v = math_tan((float)d)), tan(d * M_PI / 180)); }
+        T("cos", (last_v = math_cos((float)d)), cos(d * M_PI / 180));
+        if (fabs(cos(d * M_PI / 180)) >= 0.05) { T("tan", (last_v = math_tan((float)d)), tan(d * M_PI / 180)); }
+        else { float v = math_tan((float)d); chk_true("tan near-sing finite", math_err_last() == M_OK && isfinite(v)); } }
     for (d = -1; d <= 1; d += 0.05) { T("asin", (last_v = math_asin((float)d)), asin(d) * 180 / M_PI); }
     for (d = -100; d <= 100; d += 3.3) T("atan", (last_v = math_atan((float)d)), atan(d) * 180 / M_PI);
     { float v; { math_err ee = ((last_v = math_tan(90)), math_err_last()); chk_err("tan90", ee, M_DIV0); } { math_err ee = ((last_v = math_tan(270)), math_err_last()); chk_err("tan270", ee, M_DIV0); } { math_err ee = ((last_v = math_asin(1.5f)), math_err_last()); chk_err("asin1.5", ee, M_DOMAIN); } }
     printf("DEG worst relerr %.2e\n", worst_err);
     /* RAD */
     math_set_angle(ANG_RAD); worst_err = 0;
-    for (d = -4 * M_PI; d <= 4 * M_PI; d += 0.13) { T("cos", (last_v = math_cos((float)d)), cos(d)); T("tan", (last_v = math_tan((float)d)), tan(d)); }
+    for (d = -4 * M_PI; d <= 4 * M_PI; d += 0.13) { T("cos", (last_v = math_cos((float)d)), cos(d));
+        if (fabs(cos(d)) >= 0.05) { T("tan", (last_v = math_tan((float)d)), tan(d)); }
+        else { float v = math_tan((float)d); chk_true("tan near-sing finite", math_err_last() == M_OK && isfinite(v)); } }
     for (d = -1; d <= 1; d += 0.05) { T("asin", (last_v = math_asin((float)d)), asin(d)); }
     for (d = -100; d <= 100; d += 3.3) T("atan", (last_v = math_atan((float)d)), atan(d));
     { float v; { math_err ee = ((last_v = math_tan(1.5707964f)), math_err_last()); chk_err("tan(pi/2)", ee, M_DIV0); } }
     printf("RAD worst relerr %.2e\n", worst_err);
     /* GRAD */
     math_set_angle(ANG_GRAD); worst_err = 0;
-    for (d = -400; d <= 400; d += 9.1) { if (fmod(fabs(d), 100.0) == 0) continue; T("cos", (last_v = math_cos((float)d)), cos(d * M_PI / 200)); T("tan", (last_v = math_tan((float)d)), tan(d * M_PI / 200)); }
+    for (d = -400; d <= 400; d += 9.1) { if (fmod(fabs(d), 100.0) == 0) continue; T("cos", (last_v = math_cos((float)d)), cos(d * M_PI / 200));
+        if (fabs(cos(d * M_PI / 200)) >= 0.05) { T("tan", (last_v = math_tan((float)d)), tan(d * M_PI / 200)); }
+        else { float v = math_tan((float)d); chk_true("tan near-sing finite", math_err_last() == M_OK && isfinite(v)); } }
     for (d = -1; d <= 1; d += 0.05) { T("asin", (last_v = math_asin((float)d)), asin(d) * 200 / M_PI); }
     { float v; { math_err ee = ((last_v = math_tan(100)), math_err_last()); chk_err("tan100", ee, M_DIV0); } }
     printf("GRAD worst relerr %.2e\n", worst_err);

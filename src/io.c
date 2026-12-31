@@ -58,7 +58,7 @@ static void tm1638_write_data(uint8_t addr, uint8_t data) {
 static uint8_t brightness_and_on_off;
 __xdata static uint8_t display_buf[8];
 
-/* 段码查表：覆盖 '-'(0x2D) .. 'R'(0x52)，共 38 项；表外字符显示空白。
+/* 段码查表：覆盖 '-'（0x2D）.. 'b'（0x62），共 54 项；表外字符显示空白。
    索引 = ch - '-'。顺序：-  .  /  0 1 2 3 4 5 6 7 8 9  : ; < = > ? @ A b C d E F  G  H I J K L M N  O  P Q R  */
 static const uint8_t seg_table[0x63 - 0x2D] = {   /* '-'(0x2D) .. 'b'(0x62) */
     0x40, 0x00, 0x00,                                   /* -  .  /  */

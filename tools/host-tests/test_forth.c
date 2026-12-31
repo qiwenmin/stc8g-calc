@@ -153,18 +153,18 @@ int main(void) {
       R(); lo = 1.0f; hi = 0.0f;
       for (i = 0; i < 2000; i++) { P2(12); count++; if (!(X() >= 0.0f && X() < 1.0f)) { printf("  FAIL RND range %.9g\n", (double)X()); fails++; break; } if (X() < lo) lo = X(); if (X() > hi) hi = X(); }
       chk_true("RND spread", lo < 0.1f && hi > 0.9f);
-      /* RNDI：SEED 42 后 [1,6] 序列 1,3,2,1,5,4 */
-      { int want[6] = { 1, 3, 2, 1, 5, 4 };
-        R(); D("42"); P2(14);
-        for (i = 0; i < 6; i++) { D("1"); P0(18); D("6"); P2(13); chk("RNDI [1,6] seq", X(), want[i], 0); }
-        D("5"); P0(18); D("5"); P2(13); chk("RNDI lo==hi", X(), 5, 0);
-        D("3"); P0(2); P0(18); D("2"); P2(13); chk_true("RNDI [-3,2] in range", X() >= -3.0f && X() <= 2.0f && X() == (float)(int)X());
+      /* 无 RNDI：整数区间用 RND 组合，[lo,hi] = INT(lo + (hi−lo+1)·u)；
+         SEED 42 后首个 u=0.0280153，6·u+1=1.168 → INT 得 1 */
+      R(); D("42"); P2(14); P2(12); D("6"); P0(11); D("1"); P0(19); P2(6); chk("RND recipe [1,6]", X(), 1, 0);
+      /* SEED 不校验：非整数、0、大数均可，同值重播确定 */
+      { float a, b;
+        R(); D("2.5"); P2(14); P2(12); a = X();
+        R(); D("2.5"); P2(14); P2(12); b = X();
+        chk("SEED 2.5 reseed", b, a, 0); chk_true("SEED 2.5 no err", !forth_err_flag());
+        R(); D("0"); P2(14); P2(12); a = X();
+        R(); D("0"); P2(14); P2(12); chk("SEED 0 reseed (fallback)", X(), a, 0);
+        R(); D("1"); P0(1); D("8"); P2(14); P2(12); chk_true("SEED 1e8 ok", !forth_err_flag() && X() >= 0.0f && X() < 1.0f);
       }
-      R(); D("6"); P0(18); D("1"); P2(13); chk_true("RNDI lo>hi err", forth_err_flag()); chk("RNDI err X kept", X(), 6, 0);
-      R(); D("1.5"); P0(18); D("3"); P2(13); chk_true("RNDI non-int err", forth_err_flag());
-      R(); D("0"); P2(14); chk_true("SEED 0 err", forth_err_flag());
-      R(); D("2.5"); P2(14); chk_true("SEED non-int err", forth_err_flag());
-      R(); D("1"); P0(1); D("8"); P2(14); chk_true("SEED 1e8 err", forth_err_flag());
     }
 
     printf("\n%d checks, %d failures\n", count, fails);

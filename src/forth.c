@@ -354,35 +354,13 @@ static void p_drg(void) {
 
 static void p_rnd(void) { p_commit(); fstack[0] = math_random(); }
 
-/* 整数随机 [Y, X] 含两端（Y 先推、X 后推，与 x^y 顺序一致）；
-   域检查在入栈之前，出错时栈不变。|lo|,|hi| < 32768 且 hi−lo < 32768
-   （16 位 int 约定，与 INT/FRAC 一致）。 */
-static void p_rndi(void) {
-    float ox, oy, width, off;
-    int offset;
-    if (input_active) { ox = parse_input(); oy = fstack[0]; }
-    else { ox = fstack[0]; oy = fstack[1]; }
-    if (oy > ox || ox - oy >= 32768.0f ||
-        ox >= 32768.0f || ox <= -32768.0f || oy >= 32768.0f || oy <= -32768.0f ||
-        !math_is_int(ox) || !math_is_int(oy)) { set_error("E-B0"); return; }
-    if (input_active) push_input();
-    width = ox - oy + 1.0f;
-    off = math_random() * width;
-    if (off >= width) off = width - 1.0f;      /* 舍入钳制：结果不超过 hi */
-    offset = trunc_16(off);
-    fstack[0] = oy + (float)offset;
-    shift_down();
-}
-
-/* SEED：X（整数 1..16777215）设为生成器种子，X 不变；0 为 xorshift 吸收态。
-   种子取 X 的浮点位模式（剥离符号位）：位模式恒非 0 且不同整数互不相同，
-   无需浮点除法换算，仍保证“同种子 → 同序列”。 */
+/* SEED：以 X 的浮点位模式（剥离符号位）设生成器种子，X 不变。
+   不校验 X：栈中值恒为有限数（运算经 p_check/p_binop_core 检查），
+   即便 X 为 Inf/NaN，其位模式也是合法的非零状态；唯一非法的状态 0
+   已由 math_random_seed 兜底。非整数、负数、0 均可作种子。 */
 static void p_seed(void) {
     union { float f; uint32_t u; } v;
     p_commit();
-    if (!math_is_int(fstack[0]) || fstack[0] < 1.0f || fstack[0] > 16777215.0f) {
-        set_error("E-B0"); return;
-    }
     v.f = fstack[0];
     math_random_seed(v.u & 0x7FFFFFFFu);
 }
@@ -428,11 +406,11 @@ static __code const void (*const w_powroot[])(void) = { p_pow_root, p_exit };
 static __code const cfa_array colon_words[9] = {
     w_unary, w_sin, w_acos, w_log, w_pow10, w_binop, w_digit, w_lit, w_powroot
 };
-static __code const prim_fn prims[19] = {
+static __code const prim_fn prims[18] = {
     p_dot, p_chs, p_ee, p_del, p_clear_input, p_enter,
     p_int, p_frac, p_abs, p_swap, p_drop, p_roll,
     p_clx, p_clst, p_drg, p_beep,
-    p_rnd, p_rndi, p_seed
+    p_rnd, p_seed
 };
 
 static __code const uint8_t key_bytes[3][20] = {
@@ -450,11 +428,11 @@ static __code const uint8_t key_bytes[3][20] = {
         KB(0, 8), KB(0, 6), KB(4, 6), KB(8, 0),
         KB(0, 0), KB(0, 5), KB(3, 5), KB(8, 1)
     },
-    { /* Fn 页 2：S13/S14/S15 为 RND/RNDI/SEED（设计 04），其余预留蜂鸣 */
+    { /* Fn 页 2：S13/S15 为 RND/SEED（设计 04），其余预留蜂鸣 */
         KB_NONE, KB_PRIM(9), KB_PRIM(10), KB_PRIM(11),
         KB_PRIM(12), KB_PRIM(13), KB_PRIM(6), KB_PRIM(7),
         KB_PRIM(8), KB(0, 9), KB_PRIM(15), KB_PRIM(15),
-        KB_PRIM(16), KB_PRIM(17), KB_PRIM(18), KB_PRIM(15),
+        KB_PRIM(16), KB_PRIM(15), KB_PRIM(17), KB_PRIM(15),
         KB_PRIM(15), KB_PRIM(15), KB_PRIM(15), KB_PRIM(15)
     }
 };

@@ -45,8 +45,8 @@ python3 -m unittest discover -s tools/simulator/tests -v
 
 ## 已验证行为
 
-- 上电横幅 `b34` → ` 0.000 00`
+- 上电横幅 `b35` → ` 0.000 00`
 - 数字/小数点输入、Enter 入栈、四则运算（如 1.3 + 2 = 3.300）
-- 随机数：`SEED 42` 后 `RND` 序列与主机测试一致，`RNDI` 结果在区间内
+- 随机数：`SEED 42` 后 `RND` 序列与主机测试一致，`RND` 组合配方得 1
 - S4 短按 DEL、长按关机、断电后短按上电
 - Timer2 1 ms 中断（`wait_ms`、空闲关机计时）

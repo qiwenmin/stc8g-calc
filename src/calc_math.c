@@ -9,7 +9,7 @@
 #define PI      3.14159265f
 #define TWO_PI  6.2831855f
 #define TWO_PI_HI 6.28125f        /* 2π 的高位部分：二进制尾数低位为 0，乘整数 q 无舍入 */
-#define TWO_PI_LO 0.001935307f    /* 2π − TWO_PI_HI */
+#define TWO_PI_LO 0.001935307179586f    /* 2π − TWO_PI_HI（满精度） */
 #define HALF_PI 1.5707963f
 #define QUARTER_PI 0.7853982f
 #define LN2     0.69314718f
@@ -138,25 +138,39 @@ float math_halfpi(void) {
 static __code const float ang_period[3] = { 360.0f, TWO_PI, 400.0f };
 static __code const float ang_torad[3]  = { DEG2RAD, 1.0f, GRAD2RAD };
 
-/* cos(x)：cos 为偶函数取绝对值；按 period 粗归约到 [0, period)（RAD 用 Cody-Waite），
+/* 单次归约：x（商 < 2^24）减 qi·period（RAD 用 Cody-Waite hi/lo），
+   乘法舍入残差（至多数个 period）由 while 修正 */
+static float mod_sub(float x, float period, bool rad) {
+    int qi = (int)(x / period);
+    if (rad) { x -= (float)qi * TWO_PI_HI; x -= (float)qi * TWO_PI_LO; }
+    else x -= (float)qi * period;
+    while (x >= period) x -= period;
+    while (x < 0.0f) x += period;
+    return x;
+}
+
+/* x (>= 0) mod period，结果在 [0, period)。先按 2^24 缩放使商 < 2^24
+   （(float)商 精确、float→int 转换安全），再逐次乘回 2^24 并归约。
+   |x| < period·2^24 时与直接相减等价；超大 x 恒在 [0, period) 内、不产生
+   inf/NaN，残差精度受 float 舍入影响（输入本身已是 24 位尾数）。 */
+static float mod_period(float x, float period, bool rad) {
+    int shifts = 0;
+    while (x >= period * 16777216.0f) { x *= (1.0f / 16777216.0f); shifts++; }
+    x = mod_sub(x, period, rad);
+    while (shifts--) x = mod_sub(x * 16777216.0f, period, rad);
+    return x;
+}
+
+/* cos(x)：cos 为偶函数取绝对值；按 period 归约到 [0, period)，
    再利用 cos(period − x) = −cos(x)、cos(period/2 − x) = −cos(x) 折叠到 [0, π/2]。 */
 static float reduce_cos(float x) {
     float period, half, r;
-    int qi;
     uint8_t a = (uint8_t)cur_angle;
     bool neg = false;
     if (x < 0.0f) x = -x;                  /* cos(−x) = cos(x) */
     period = ang_period[a];
     half = period * 0.5f;
-    qi = (int)(x / period);
-    if (a == ANG_RAD) {
-        x = x - (float)qi * TWO_PI_HI;
-        x = x - (float)qi * TWO_PI_LO;
-    } else {
-        x = x - (float)qi * period;
-    }
-    if (x >= period) x = x - period;
-    if (x < 0.0f) x = x + period;
+    x = mod_period(x, period, a == ANG_RAD);
     if (x > half) x = period - x;          /* [0, half] */
     if (x > math_halfpi()) { x = half - x; neg = true; }  /* [0, π/2] */
     r = x * ang_torad[a];

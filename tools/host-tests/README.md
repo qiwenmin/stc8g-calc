@@ -8,6 +8,7 @@
 |---|---|---|
 | `test_float_math.c` | 数学库精度（对照 libm `double`）与错误码 | `src/calc_math.c` |
 | `test_forth.c` | Forth 字典行为：输入规则、Page 0/1/2 规范、错误处理、随机数（`SEED` 序列确定性、`RND` 区间、`RNDI` 线程码序列） | `src/forth.c`, `src/calc_math.c`, `src/display_fmt.c`, `mock_io.c` |
+| `test_display_fmt.c` | 显示格式化：工程计数法（ndig=4）与全精度（ndig=7）、进位溢出、指数边界、错误码 | `src/display_fmt.c`, `src/calc_math.c`, `mock_io.c` |
 | `mock_io.c/.h` | 显示缓冲的桩实现（`cap_buf`），外加 `io_millis`/`io_beep` 桩 | — |
 
 `test_forth.c` 通过 `forth_press(page, key_id)` 模拟按键，页/key_id 布局
@@ -20,6 +21,8 @@ cd tools/host-tests
 gcc -O1 -Wall -I. -I../../src test_float_math.c ../../src/calc_math.c -lm -o /tmp/t1 && timeout 30 /tmp/t1
 gcc -O1 -Wall -I. -I../../src test_forth.c ../../src/forth.c ../../src/calc_math.c \
     ../../src/display_fmt.c mock_io.c -lm -o /tmp/tf && timeout 30 /tmp/tf
+gcc -O1 -Wall -I. -I../../src test_display_fmt.c ../../src/display_fmt.c \
+    ../../src/calc_math.c mock_io.c -lm -o /tmp/tdf && timeout 30 /tmp/tdf
 ```
 
 ## 已知限制（float 格式固有，非 bug）

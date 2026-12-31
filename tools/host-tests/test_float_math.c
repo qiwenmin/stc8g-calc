@@ -57,8 +57,27 @@ int main(void) {
     for (d = -1; d <= 1; d += 0.05) { T("asin", (last_v = math_asin((float)d)), asin(d) * 200 / M_PI); }
     { float v; { math_err ee = ((last_v = math_tan(100)), math_err_last()); chk_err("tan100", ee, M_DIV0); } }
     printf("GRAD worst relerr %.2e\n", worst_err);
+    /* 大角度归约：预缩放后商 < 2^24，|x| ≤ 1e8（DEG/GRAD）与 1e6（RAD）
+       精确（参考值先对 float 输入 fmod 余角再取 cos）；超大值只保证
+       有界且不报错（残差受 float 舍入影响，输入本身已是 24 位尾数） */
+    math_set_angle(ANG_DEG);
+    { double big[] = { 1e6, 1e8 };
+      for (int i = 0; i < 2; i++) T("cos big", (last_v = math_cos((float)big[i])), cos(fmod((double)(float)big[i], 360.0) * M_PI / 180)); }
+    { double huge[] = { 1e9, 1e10, 1e15, 1e20, 1e30, 3.4e38 };
+      for (int i = 0; i < 6; i++) { float v = math_cos((float)huge[i]); chk_true("cos huge bounded", math_err_last() == M_OK && v >= -1.0f && v <= 1.0f); } }
+    math_set_angle(ANG_RAD);
+    { double big[] = { 1e4, 1e6 };
+      for (int i = 0; i < 2; i++) T("cos big RAD", (last_v = math_cos((float)big[i])), cos(fmod((double)(float)big[i], 2 * M_PI))); }
+    { double huge[] = { 1e7, 1e8, 1e10, 1e15 };
+      for (int i = 0; i < 4; i++) { float v = math_cos((float)huge[i]); chk_true("cos huge RAD bounded", math_err_last() == M_OK && v >= -1.0f && v <= 1.0f); } }
+    math_set_angle(ANG_GRAD);
+    { double big[] = { 1e6 };
+      T("cos big GRAD", (last_v = math_cos((float)big[0])), cos(fmod((double)(float)big[0], 400.0) * M_PI / 200)); }
+    { double huge[] = { 1e9, 1e12 };
+      for (int i = 0; i < 2; i++) { float v = math_cos((float)huge[i]); chk_true("cos huge GRAD bounded", math_err_last() == M_OK && v >= -1.0f && v <= 1.0f); } }
+    math_set_angle(ANG_DEG);
     /* ln / exp / log / pow */
-    math_set_angle(ANG_DEG); worst_err = 0;
+    worst_err = 0;
     for (d = 1e-10; d < 1e10; d *= 1.37) T("ln", (last_v = math_ln((float)d)), log(d));
     for (d = -40; d <= 40; d += 0.37) T("exp", (last_v = math_exp((float)d)), exp(d));
     printf("ln/exp worst relerr %.2e\n", worst_err);

@@ -45,7 +45,7 @@ python3 -m unittest discover -s tools/simulator/tests -v
 
 ## 已验证行为
 
-- 上电横幅 `b42` → ` 0.000 00`
+- 上电横幅 `b43` → ` 0.000 00`
 - 数字/小数点输入、Enter 入栈、四则运算（如 1.3 + 2 = 3.300）
 - 随机数：`SEED 42` 后 `RND` 序列与主机测试一致，`RNDI` 首个结果 1
 - S4 短按 DEL、长按关机、断电后短按上电

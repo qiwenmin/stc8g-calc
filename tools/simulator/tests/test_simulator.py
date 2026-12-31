@@ -168,5 +168,23 @@ class TestGuiLabels(unittest.TestCase):
         self.assertEqual(PAGE_LABELS[2][12:16], ["RND", "·", "SEED", "·"])
 
 
+class TestMachineResetThrottling(unittest.TestCase):
+    """复位后 _run_loop 节流锚点须重新对齐墙钟：sim_ms 不得跑在墙钟前面
+    （旧代码复位不止线程，锚点过期致线程空转抢占 CPU、GUI 卡顿）。"""
+
+    def test_sim_ms_tracks_wall_after_reset(self):
+        import time
+        m = Machine(HEX_PATH)
+        m.start()
+        time.sleep(3.0)   # 先跑久些：旧锚点偏差随前期时长线性放大
+        m.reset()
+        m.start()
+        time.sleep(1.0)
+        sim = m.cpu.sim_ms
+        m.stop()
+        self.assertGreater(sim, 300)   # 推进中
+        self.assertLess(sim, 1350)     # 未显著跑在墙钟（1.0 s）前面（旧代码 ~1570）
+
+
 if __name__ == "__main__":
     unittest.main()

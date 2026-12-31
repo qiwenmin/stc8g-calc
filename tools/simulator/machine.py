@@ -57,6 +57,11 @@ class Machine:
     # 复位 / 电源
     # ------------------------------------------------------------------
     def reset(self) -> None:
+        # 先停运行线程再清状态：_run_loop 的节流锚点（start_wall/start_sim）
+        # 是线程启动时捕获的，复位后 sim_ms 归零而锚点仍在旧时间上，
+        # ahead 长期为负、线程永不 sleep 空转抢占 CPU（GUI 卡顿）。
+        # 停掉旧线程后由 start() 起新线程、锚点重新对齐墙钟。
+        self.stop()
         self.cpu.reset()
         self.tm1638.reset()
         self._p3_latch = 0xFF
@@ -64,6 +69,7 @@ class Machine:
         self._pressed = set()
         self._s4_down = False
         self.powered = True
+        self.cpu.stop_requested = False
 
     def _power_off(self) -> None:
         self.powered = False

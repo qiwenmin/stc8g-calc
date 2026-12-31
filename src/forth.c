@@ -263,6 +263,9 @@ static void p_binop_core(uint8_t op) { /* 0 +  1 −  2 ×  3 ÷ */
 
 static void p_save(void) { saved_x = fstack[0]; }
 
+/* 把 saved_x 压入栈（p_save 的配对原语，供 w_rndi 暂存 lo 用） */
+static void p_recall(void) { push_value(saved_x); }
+
 static float fn_inv(float x) { return 1.0f / x; }
 static float fn_sq(float x) { return x * x; }
 
@@ -376,9 +379,8 @@ static void p_seed(void) {
 
 static void p_beep(void) { io_beep(); }
 
-/* RNDI 组合词条用的辅助原语：推 1（字面数）、取 Z 入栈（栈旋转辅助） */
+/* RNDI 组合词条用的辅助原语：推 1（字面数） */
 static void p_one(void)  { push_value(1.0f); }
-static void p_3rd(void)  { push_value(fstack[2]); }
 
 static __code const float const_table[2] = { 3.14159265f, 2.71828183f };
 static void p_lit(void) { push_value(const_table[param]); }
@@ -422,13 +424,14 @@ static __code const void (*const w_beep[])(void)        = { p_beep, p_exit };
 static __code const void (*const w_rnd[])(void)         = { p_rnd, p_exit };
 static __code const void (*const w_seed[])(void)        = { p_seed, p_exit };
 /* RNDI：X ← INT(lo + (hi−lo+1)·u)，lo=Y（先推）、hi=X（后推），
-   u 由 RND 压入。RND 后 X=u、Y=hi、Z=lo；SWAP/3RD 把 lo 取回 X，
-   SUB/one/ADD 得宽度、SWAP/MUL 得偏移、ADD 加 lo、INT 截断。
-   Y 保留为 lo（与旧 C 版 shift_down 不同）。不做域检查（组合语义），
-   浮点舍入极端情况下结果可能超出 hi（见设计 05 §3）。 */
+   u 由 RND 压入。SWAP 后 p_save 暂存 lo，SUB/one/ADD 得宽度、
+   RND/MUL 得偏移、p_recall 取回 lo、ADD 加 lo、INT 截断。
+   栈效果与二元运算一致：(x', 旧 Z, 旧 T, 旧 T)，Z/T 保留。
+   不做域检查（组合语义），浮点舍入极端情况下结果可能超出 hi
+   （见设计 05 §3）。 */
 static __code const void (*const w_rndi[])(void)        = {
-    p_commit, p_rnd, p_swap, p_3rd, p_sub,
-    p_one, p_add, p_swap, p_mul, p_add, p_int, p_exit
+    p_commit, p_swap, p_save, p_sub,
+    p_one, p_add, p_rnd, p_mul, p_recall, p_add, p_int, p_exit
 };
 
 /* ================================================================

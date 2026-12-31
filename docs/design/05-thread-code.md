@@ -1,6 +1,9 @@
 # 设计 05：键位功能全部走线程码
 
-- 状态：**已实现**（分支 `feat/thread-code`，FW_VER 36）
+- 状态：**已实现**（分支 `feat/thread-code`，FW_VER 38）
+- **修订（FW_VER 38）**：`w_rndi` 改用 `p_save`/`p_recall` 暂存 `lo`，
+  栈效果改为与二元运算一致的 `(x', 旧 Z, 旧 T, 旧 T)`（原版会把
+  Z/T 覆盖为 `lo`）；`p_3rd` 删除。
 - 前置依据：`docs/design/04-random.md`（`RNDI` 首版 C 实现 805 B）、
   `src/forth.c`（现有 colon 词条与键位编码）
 
@@ -36,34 +39,39 @@
 
 ```c
 static __code const void (*const w_rndi[])(void) = {
-    p_commit, p_rnd, p_swap, p_3rd, p_sub,
-    p_one, p_add, p_swap, p_mul, p_add, p_int, p_exit
+    p_commit, p_swap, p_save, p_sub,
+    p_one, p_add, p_rnd, p_mul, p_recall, p_add, p_int, p_exit
 };
 ```
 
 语义：`X ← INT(lo + (hi−lo+1)·u)`，`lo = Y`（先推）、`hi = X`（后推），
-`u = RND()`。`RND` 压入后 `X=u`、`Y=hi`、`Z=lo`，推导（`push_value`
-为 T←Z、Z←Y、Y←X、X←v）：
+`u = RND()`。`p_save` 把 `lo` 暂存进已有的 `saved_x`（不扰动栈），
+`p_recall` 把它压回栈——这正是保留 Z/T 的关键：`push_value` 每次
+都以 `T ← Z` 开头，第一次 push 就会顶掉 T，故 `lo` 不能靠 push
+保存在 Z/T 里，只能走 `saved_x`。推导（`push_value` 为 T←Z、Z←Y、
+Y←X、X←v；二元运算后 `shift_down`：Y←Z、Z←T、T 不变）：
 
-| 步骤 | X | Y | Z | 说明 |
-|---|---|---|---|---|
-| RND | u | hi | lo | 压入 u |
-| SWAP, 3RD | lo | hi | u | 把 lo 取回 X |
-| SUB, one, ADD | hi−lo+1 | u | lo | 宽度 |
-| SWAP, MUL | (hi−lo+1)·u | lo | — | 偏移 |
-| ADD, INT | INT(lo + …) | lo | — | 结果，Y 保留为 lo |
+| 步骤 | X | Y | Z | T | 说明 |
+|---|---|---|---|---|---|
+| SWAP, SAVE | lo | hi | z | t | 暂存 lo |
+| SUB | hi−lo | z | t | t | |
+| one, ADD | hi−lo+1 | z | t | t | 宽度 |
+| RND, MUL | (hi−lo+1)·u | z | t | t | 偏移 |
+| RECALL, ADD | lo + 偏移 | z | t | t | |
+| INT | 结果 | z | t | t | |
+
+栈效果与二元运算一致：`(x', 旧 Z, 旧 T, 旧 T)`，Z/T 保留。
 
 线程码里 `param` 是单寄存器、词条执行中不能改，故新增三个专用小
 原语：`p_add`/`p_sub`/`p_mul`（直调 `p_binop_core`，各 6 B）、
-`p_one`（推 1）、`p_3rd`（推 Z，栈旋转辅助）。`w_rndi` 本身 13 个
-CFA = 26 B，合计新原语约 40 B——对比首版 C 实现的 805 B。
+`p_one`（推 1）、`p_recall`（把 `p_save` 暂存的 `saved_x` 压入栈）。
+`w_rndi` 本身 12 个 CFA = 24 B，合计新原语约 40 B——对比首版 C 实现的 805 B。
 
 **语义变化（需接受的代价）**：
 
 - 不做域检查：`lo > hi` 时宽度为负，结果落在 `[hi, lo]` 侧
   （仍为确定性整数）；非整数 `lo`/`hi` 直接按浮点运算；
   不再报 `E-B0`。只适合“正常输入”的组合语义。
-- `Y` 保留为 `lo`（旧 C 版 `shift_down`，Y 变为旧 Z）。
 - 浮点舍入极端情况下 `(hi−lo+1)·u` 可能恰好舍入为宽度，结果
   超出 `hi` 一格（概率 ≤ 2⁻²⁴/次）；旧 C 版有钳制，线程码版没有。
 

@@ -45,15 +45,6 @@ static void tm1638_write_cmd(uint8_t cmd) {
     TM1638_STB = 1;
 }
 
-// 向TM1638指定地址写入数据
-static void tm1638_write_data(uint8_t addr, uint8_t data) {
-    tm1638_write_cmd(TM1638_CMD1);  // 设置数据命令
-    TM1638_STB = 0;
-    tm1638_write_byte(TM1638_CMD2 | addr);  // 设置地址
-    tm1638_write_byte(data);                // 写入数据
-    TM1638_STB = 1;
-}
-
 // 清除所有显示
 static uint8_t brightness_and_on_off;
 __xdata static uint8_t display_buf[8];
@@ -83,23 +74,22 @@ static uint8_t get_segment(uint8_t ch) {
 }
 
 static void update_display(void) {
-    for (int i = 0; i < 8; i++) {
+    uint8_t i, j;
+    tm1638_write_cmd(TM1638_CMD1);          /* 数据命令为粘性模式设置，只写一次 */
+    for (i = 0; i < 8; i++) {
         int val = 0;
-
-        for (int j = 0; j < 8; j++) {
+        for (j = 0; j < 8; j++) {
             uint8_t segs = 0;
             uint8_t d = display_buf[j];
-            if (d & 0x80) {
-                segs |= 0x80;
-            }
-
+            if (d & 0x80) segs |= 0x80;
             segs |= get_segment(d & 0x7F);
-
             val |= ((segs >> i) & 1) << (8 - j - 1);
         }
-
-        tm1638_write_data(i << 1, val);
-      }
+        TM1638_STB = 0;
+        tm1638_write_byte(TM1638_CMD2 | (i << 1));  /* 设置地址 */
+        tm1638_write_byte((uint8_t)val);            /* 写入数据 */
+        TM1638_STB = 1;
+    }
 }
 
 static uint8_t receive(void) {
@@ -162,11 +152,11 @@ void io_enable_interrupts(void) {
 }
 
 void io_display_put_char(uint8_t pos, uint8_t ch) {
-    display_buf[pos & 0x07] = ch;
+    display_buf[pos] = ch;
 }
 
 void io_display_put_dot(uint8_t pos) {
-    display_buf[pos & 0x07] |= 0x80;
+    display_buf[pos] |= 0x80;
 }
 
 void io_display_clear(void) {

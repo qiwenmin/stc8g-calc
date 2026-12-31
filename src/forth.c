@@ -76,10 +76,10 @@ static float parse_input(void) {
     while (*p) {
         uint8_t ch = (uint8_t)*p;
         if (ch & 0x80) *p &= 0x7f;
-        if (*p >= '0' && *p <= '9') {
-            v = v * 10.0f + (*p - '0');
-            if (after_dot) frac++;
-        }
+        /* mant[] 恒为数字 + 0x80 标志位，无需范围检查；标志在
+           数字累加后才生效（标志位打在小数点前的最后一位上） */
+        v = v * 10.0f + (*p - '0');
+        if (after_dot) frac++;
         if (ch & 0x80) after_dot = true;
         p++;
     }
@@ -145,9 +145,11 @@ void forth_preview_full(void) {
 }
 
 void forth_clear_err(void) { err_flag = false; }
+#if defined(__GNUC__)   /* 仅主机测试用：固件不调用，隔离以省 Flash */
 bool forth_err_flag(void) { return err_flag; }
 bool forth_input_active(void) { return input_active; }
 float forth_stack(uint8_t i) { return fstack[i & 3]; }
+#endif
 
 void forth_init(void) {
     uint8_t i;

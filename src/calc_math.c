@@ -11,7 +11,6 @@
 #define TWO_PI_HI 6.28125f        /* 2π 的高位部分：二进制尾数低位为 0，乘整数 q 无舍入 */
 #define TWO_PI_LO 0.001935307179586f    /* 2π − TWO_PI_HI（满精度） */
 #define HALF_PI 1.5707963f
-#define QUARTER_PI 0.7853982f
 #define LN2     0.69314718f
 #define LN2_HI  0.693145751953125f   /* ln2 的高 16 位尾数（低位为 0） */
 #define LN2_LO  0.0000014286067271f  /* ln2 − LN2_HI */
@@ -138,14 +137,16 @@ float math_halfpi(void) {
 static __code const float ang_period[3] = { 360.0f, TWO_PI, 400.0f };
 static __code const float ang_torad[3]  = { DEG2RAD, 1.0f, GRAD2RAD };
 
-/* 单次归约：x（商 < 2^24）减 qi·period（RAD 用 Cody-Waite hi/lo），
-   乘法舍入残差（至多数个 period）由 while 修正 */
+/* 单次归约：x（商 < 2^24）减 qi·period（RAD 用 Cody-Waite hi/lo）。
+   乘法舍入残差至多一个 period（DEG/GRAD ≤256 < period；RAD ≤4.1 < 2π），
+   单次 if 修正即可 */
 static float mod_sub(float x, float period, bool rad) {
     int qi = (int)(x / period);
-    if (rad) { x -= (float)qi * TWO_PI_HI; x -= (float)qi * TWO_PI_LO; }
-    else x -= (float)qi * period;
-    while (x >= period) x -= period;
-    while (x < 0.0f) x += period;
+    float qf = (float)qi;
+    if (rad) { x -= qf * TWO_PI_HI; x -= qf * TWO_PI_LO; }
+    else x -= qf * period;
+    if (x >= period) x -= period;
+    if (x < 0.0f) x += period;
     return x;
 }
 

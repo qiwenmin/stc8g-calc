@@ -1,9 +1,8 @@
 # 设计 05：键位功能全部走线程码
 
-- 状态：**已实现**（分支 `feat/thread-code`，FW_VER 40）
-- **修订（FW_VER 40）**：回退 FW_VER 39 的 `shift_down` 置 0 改动
-  （越界修改）：二元运算/`RNDI` 恢复 `(x', 旧 Z, 旧 T, 旧 T)`。
-  HP 二元运算虽一律置 0，但对齐须单独评审，不在本轮范围。
+- 状态：**已实现**（分支 `feat/thread-code`，FW_VER 41）
+- **修订（FW_VER 41）**：`DROP` 删除显式置 0，`shift_down` 的 T 保留
+  成为全部下沉行为的统一规则（与 HP 一致）。
 - **修订（FW_VER 38）**：`w_rndi` 改用 `p_save`/`p_recall` 暂存 `lo`，
   栈效果改为与二元运算一致的 `(x', 旧 Z, 旧 T, 旧 T)`（原版会把
   Z/T 覆盖为 `lo`）；`p_3rd` 删除。
@@ -63,9 +62,8 @@ Y←X、X←v；二元运算后 `shift_down`：Y←Z、Z←T、T 不变）：
 | RECALL, ADD | lo + 偏移 | z | t | t | |
 | INT | 结果 | z | t | t | |
 
-栈效果与本机二元运算一致：`(x', 旧 Z, 旧 T, 旧 T)`，Z/T 保留。
-（HP 二元运算下沉后 T 置 0，本机 `shift_down` 不置 0，`DROP`
-单独置 0——此偏差为存量行为，见 FW_VER 40 修订说明。）
+栈效果与本机二元运算一致：`(x', 旧 Z, 旧 T, 旧 T)`，Z/T 保留
+（`shift_down` 的 `Y←Z、Z←T` 且 T 不变，`DROP` 亦同）。
 
 线程码里 `param` 是单寄存器、词条执行中不能改，故新增三个专用小
 原语：`p_add`/`p_sub`/`p_mul`（直调 `p_binop_core`，各 6 B）、

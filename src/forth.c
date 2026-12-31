@@ -342,7 +342,7 @@ static void p_swap(void) {
 }
 static void p_drop(void) {
     p_commit();
-    fstack[0] = fstack[1]; shift_down(); fstack[3] = 0.0f;
+    fstack[0] = fstack[1]; shift_down();   /* T 保留原值（HP 约定，与二元运算一致） */
 }
 static void p_roll(void) {
     float t; p_commit();

@@ -111,7 +111,9 @@ int main(void) {
 
     /* Page 2 栈操作 */
     R(); D("1"); P0(18); D("2"); P2(1); chk("SWAP X", X(), 1, 0); chk("SWAP Y", Y(), 2, 0);
-    R(); D("1"); P0(18); D("2"); P0(18); D("3"); P2(2); chk("DROP X", X(), 2, 0); chk("DROP Y", Y(), 1, 0);
+    R(); D("1"); P0(18); D("2"); P0(18); D("3"); P0(18); D("4"); P2(2);
+    chk("DROP keeps T", X(), 3, 0); chk("DROP keeps T Y", Y(), 2, 0);
+    chk("DROP keeps T Z", Z(), 1, 0); chk("DROP keeps T T", T(), 1, 0);
     R(); D("1"); P0(18); D("2"); P0(18); D("3"); P0(18); D("4"); P2(3);
     chk("ROLL X", X(), 3, 0); chk("ROLL Y", Y(), 2, 0); chk("ROLL Z", Z(), 1, 0); chk("ROLL T", T(), 4, 0);
     R(); D("5"); P0(18); D("6"); P0(18); D("3"); P2(4); chk("CLX X", X(), 0, 0); chk("CLX Y", Y(), 5, 0);

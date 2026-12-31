@@ -157,13 +157,13 @@ int main(void) {
          SEED 42 后首个 u=0.0280153，6·u+1=1.168 → INT 得 1 */
       R(); D("42"); P2(14); P2(12); D("6"); P0(11); D("1"); P0(19); P2(6); chk("RND recipe [1,6]", X(), 1, 0);
       /* RNDI（线程码 w_rndi）：SEED 42 后 [1,6] 序列 1,3,2,1,5,4；
-         栈效果同二元运算（HP 约定）：(结果, 旧 Z, 旧 T, 0)，Z/T 保留 */
+         栈效果同二元运算：(结果, 旧 Z, 旧 T, 旧 T)，Z/T 保留 */
       { int want[6] = { 1, 3, 2, 1, 5, 4 };
         R(); D("42"); P2(14);
         for (i = 0; i < 6; i++) { D("1"); P0(18); D("6"); P2(13); chk("RNDI [1,6] seq", X(), want[i], 0); }
       }
       R(); D("7"); P0(18); D("8"); P0(18); D("1"); P0(18); D("42"); P2(14);
-      D("6"); P2(13); chk("RNDI preserves Z", Y(), 8, 0); chk("RNDI preserves T", Z(), 7, 0); chk("RNDI T zeroed", T(), 0, 0); chk("RNDI result", X(), 1, 0);
+      D("6"); P2(13); chk("RNDI preserves Z", Y(), 8, 0); chk("RNDI preserves T", Z(), 7, 0); chk("RNDI T dup", T(), 7, 0); chk("RNDI result", X(), 1, 0);
       /* SEED 不校验：非整数、0、大数均可，同值重播确定 */
       { float a, b;
         R(); D("2.5"); P2(14); P2(12); a = X();

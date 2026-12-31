@@ -15,6 +15,7 @@
  * 状态：计算器四栈 X Y Z T（fstack[0..3]）、输入缓冲、解释器状态。
  * ================================================================ */
 __xdata static float fstack[4];
+static float stack_bak[4];       /* RNDI 执行前快照（内部 RAM，出错恢复用，见 forth_press） */
 static bool err_flag;
 static float saved_x;                /* UNARY 序列 → CHECK 之间保存的旧 X */
 
@@ -494,20 +495,29 @@ static void forth_run(cfa_array entry) {
     while (ip != 0xFFFF) {
         prim_fn fn = fetch();
         fn();
+        if (err_flag) { ip = 0xFFFF; break; }   /* 出错即停：后续原语不再执行 */
     }
 }
 
 void forth_press(uint8_t page, uint8_t key_id) {
     uint8_t e;
+    cfa_array entry;
     if (page > 2 || key_id >= 20) return;
     err_flag = false;                       /* 错误后任意键恢复 */
     e = key_bytes[page][key_id];
     if (e == KB_NONE) { forth_refresh(); return; }   /* Fn 由 main.c 处理 */
-    if (e >= 0xA0) {
-        forth_run(colon_words[9 + (e - 0xA0)]);
-    } else {
-        param = e >> 4;
-        forth_run(colon_words[e & 0x0F]);
+    if (e >= 0xA0) entry = colon_words[9 + (e - 0xA0)];
+    else { param = e >> 4; entry = colon_words[e & 0x0F]; }
+    /* RNDI 是唯一中间环节可能出错的组合词条：执行前快照栈，出错恢复，
+       与单原语词条“出错栈不变”一致（forth_run 出错即停） */
+    if (entry == w_rndi) {
+        uint8_t i;
+        for (i = 0; i < 4; i++) stack_bak[i] = fstack[i];
+    }
+    forth_run(entry);
+    if (entry == w_rndi && err_flag) {
+        uint8_t i;
+        for (i = 0; i < 4; i++) fstack[i] = stack_bak[i];
     }
     forth_refresh();
 }

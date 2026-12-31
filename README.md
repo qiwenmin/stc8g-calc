@@ -127,7 +127,7 @@ Fn 是**一次性前缀键**：按 Fn 切到 Fn 页 1，再按切到 Fn 页 2；
   `log10(x) = ln(x)/ln10`、`10^x = exp(x·ln10)`（`cos` 核只做一次归约，
   `reduce_cos` 折叠到 `[0, π/2]`）。经 `unary_table` 函数表调用。
 
-当前构建（FW_VER 43）：17 159 / 17 408 B Flash，77 B XRAM。
+当前构建（FW_VER 44）：17 321 / 17 408 B Flash，77 B XRAM。
 
 ## 构建
 

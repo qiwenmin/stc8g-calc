@@ -167,6 +167,14 @@ int main(void) {
       }
       R(); D("7"); P0(18); D("8"); P0(18); D("1"); P0(18); D("42"); P2(14);
       D("6"); P2(13); chk("RNDI preserves Z", Y(), 8, 0); chk("RNDI preserves T", Z(), 7, 0); chk("RNDI T dup", T(), 7, 0); chk("RNDI result", X(), 1, 0);
+      /* RNDI 中间环节溢出（hi−lo=6e38→Inf）：forth_run 出错即停、栈恢复不变 */
+      R(); D("7"); P0(18); D("8"); P0(18);
+      D("3"); P0(2); P0(1); D("38"); P0(18);           /* lo = -3e38（CHS 须在 EE 前） */
+      D("3"); P0(1); D("38"); P0(18);                   /* hi =  3e38 */
+      P2(13);
+      chk_true("RNDI overflow err", forth_err_flag());
+      chk("RNDI err X restored", X(), 3e38f, 1e32f); chk("RNDI err Y restored", Y(), -3e38f, 1e32f);
+      chk("RNDI err Z restored", Z(), 8, 0); chk("RNDI err T restored", T(), 7, 0);
       /* SEED 不校验：非整数、0、大数均可，同值重播确定 */
       { float a, b;
         R(); D("2.5"); P2(14); P2(12); a = X();

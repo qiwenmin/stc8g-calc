@@ -34,9 +34,9 @@ class TestHexLoader(unittest.TestCase):
         self.assertEqual(len(code), 65536)
         # 复位向量：LJMP GSINIT（0x006B），随后 MOV SP,#0x24 再 LCALL _main
         self.assertEqual(list(code[:3]), [0x02, 0x00, 0x6B])
-        # Timer2 中断向量 0x63：LJMP _timer2_isr（0x3A57）
-        self.assertEqual(list(code[0x63:0x66]), [0x02, 0x3A, 0x57])
-        self.assertEqual(code[0x4307], 0xFF)
+        # Timer2 中断向量 0x63：LJMP _timer2_isr（0x3AF9）
+        self.assertEqual(list(code[0x63:0x66]), [0x02, 0x3A, 0xF9])
+        self.assertEqual(code[0x43A9], 0xFF)
 
     def test_checksum_error(self):
         bad = _hex_record(0, [0x01, 0x02])[:-2] + "00"  # 故意破坏校验和
@@ -64,8 +64,9 @@ class TestCpuSmoke(unittest.TestCase):
         cpu.reset()
         for _ in range(100):
             cpu.step()
-        # GSINIT 已执行：SP 被设为 0x35（见 firmware.mem 的栈布局）
-        self.assertEqual(cpu.read_sfr(0x81), 0x35)
+        # GSINIT 已执行：SP 被设为 0x45（见 firmware.mem 的栈布局，
+        # 随内部 RAM 数据段变化：FW_VER 44 起 stack_bak 占 16 B）
+        self.assertEqual(cpu.read_sfr(0x81), 0x45)
         self.assertGreater(cpu.pc, 0x6B)
 
 
@@ -106,7 +107,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_boot_banner_then_zero(self):
         m = Machine(HEX_PATH)
         m.run_until_ms(300)
-        self.assertEqual(m.display_text(), "b43     ")
+        self.assertEqual(m.display_text(), "b44     ")
         m.run_until_ms(1500)
         self.assertEqual(m.display_text(), " 0.000 00")
         self.assertTrue(m.powered)

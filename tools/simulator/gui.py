@@ -35,7 +35,7 @@ PAGE_LABELS = [
     ["Fn", "X↔Y", "DROP", "ROLL",
      "CLX", "CLST", "INT", "FRAC",
      "ABS", "x!", "·", "·",
-     "·", "·", "·", "·",
+     "RND", "·", "SEED", "·",
      "·", "·", "·", "·"],
 ]
 

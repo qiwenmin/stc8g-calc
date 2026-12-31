@@ -156,5 +156,17 @@ class TestMachineEndToEnd(unittest.TestCase):
         self.assertEqual(self.m.display_text(), " 1.000 00")
 
 
+class TestGuiLabels(unittest.TestCase):
+    """GUI 三页标签与 src/forth.c 的 key_bytes 对应（防标签漂移）。"""
+
+    def test_page2_random_keys(self):
+        from tools.simulator.gui import PAGE_LABELS
+        self.assertEqual(len(PAGE_LABELS), 3)
+        for page in PAGE_LABELS:
+            self.assertEqual(len(page), 20)
+        # Fn 页 2：第 4 行 S13 RND / S14 预留 / S15 SEED / S16 预留
+        self.assertEqual(PAGE_LABELS[2][12:16], ["RND", "·", "SEED", "·"])
+
+
 if __name__ == "__main__":
     unittest.main()

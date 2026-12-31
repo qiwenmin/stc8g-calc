@@ -220,7 +220,7 @@ void io_power_on(bool on) {
 }
 
 static void half_period(void) {
-    uint8_t i;
+    uint16_t i;   /* 用 16 位计数：与 long 常量 BUZZ_SPIN 比较免隐式转换溢出警告 */
     for (i = 0; i < BUZZ_SPIN; i++) { __asm__("nop"); __asm__("nop"); }
 }
 

@@ -34,8 +34,8 @@ class TestHexLoader(unittest.TestCase):
         self.assertEqual(len(code), 65536)
         # 复位向量：LJMP GSINIT（0x006B），随后 MOV SP,#0x24 再 LCALL _main
         self.assertEqual(list(code[:3]), [0x02, 0x00, 0x6B])
-        # Timer2 中断向量 0x63：LJMP _timer2_isr（0x3A39）
-        self.assertEqual(list(code[0x63:0x66]), [0x02, 0x3A, 0x39])
+        # Timer2 中断向量 0x63：LJMP _timer2_isr（0x39FF）
+        self.assertEqual(list(code[0x63:0x66]), [0x02, 0x39, 0xFF])
         self.assertEqual(code[0x43A9], 0xFF)
 
     def test_checksum_error(self):
@@ -107,7 +107,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_boot_banner_then_zero(self):
         m = Machine(HEX_PATH)
         m.run_until_ms(300)
-        self.assertEqual(m.display_text(), "b45     ")
+        self.assertEqual(m.display_text(), "b46     ")
         m.run_until_ms(1500)
         self.assertEqual(m.display_text(), " 0.000 00")
         self.assertTrue(m.powered)

@@ -23,15 +23,16 @@
 static angle_mode cur_angle = ANG_DEG;
 static math_err last_err;
 
+/* float 的位模式（指数域判定用） */
+static uint32_t fbits(float x) { union { float f; uint32_t u; } v; v.f = x; return v.u; }
+
 bool math_finite(float x) {
-    /* 阈值取 3.402823e38f（≈ FLT_MAX）：NaN 不等于自身，Inf 超过阈值 */
-    return (x == x) && (x < 3.402823e38f) && (x > -3.402823e38f);
+    /* 有限 ⟺ 指数域不是全 1（同时排除 Inf 与 NaN）；一次整数位比较，
+       替代三条浮点比较，并规避 SDCC 优化器对 && 链的误编译警告 */
+    return (fbits(x) & 0x7F800000u) != 0x7F800000u;
 }
 
 float math_absf(float x) { return (x < 0.0f) ? -x : x; }
-
-/* float 的位模式（指数域判定用） */
-static uint32_t fbits(float x) { union { float f; uint32_t u; } v; v.f = x; return v.u; }
 /* |x| >= 2^15（指数域 >= 142）：16 位 int 的 float→int 转换越界判定，
    用位模式一次整数比较替代浮点比较（SDCC 浮点比较代码很贵） */
 static bool f_abs_ge_2p15(float x) { return (fbits(x) & 0x7F800000u) >= 0x47000000u; }

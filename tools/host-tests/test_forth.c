@@ -145,11 +145,11 @@ int main(void) {
     /* ---- 随机数（设计 04）：SEED 42 后序列与 Python 参考 xorshift32 一致 ---- */
     { float seq[5] = { 0.0280153155f, 0.42393154f, 0.22586536f, 0.041792631f, 0.69456774f };
       int i; float lo, hi;
-      R(); D("42"); P2(14); chk("SEED keeps X", X(), 42, 0); chk_true("SEED no err", !forth_err_flag());
+      R(); D("42"); P2(14); chk("SEED consumes X", X(), 0, 0); chk_true("SEED no err", !forth_err_flag());
       for (i = 0; i < 5; i++) { P2(12); chk("SEED 42 RND seq", X(), seq[i], 1e-7f); }
       R(); D("42"); P0(18); P2(14); P2(12); chk("SEED via Enter RND", X(), seq[0], 1e-7f);
       R(); D("43"); P2(14); P2(12); chk_true("SEED 43 differs", X() != seq[0]);
-      R(); D("7"); P0(18); D("8"); P0(18); P2(12); chk("RND keeps Y", Y(), 7, 0);
+      R(); D("7"); P0(18); D("8"); P0(18); P2(12); chk("RND pushes (Y=old X)", Y(), 8, 0); chk("RND pushes (Z=old Y)", Z(), 7, 0);
       R(); lo = 1.0f; hi = 0.0f;
       for (i = 0; i < 2000; i++) { P2(12); count++; if (!(X() >= 0.0f && X() < 1.0f)) { printf("  FAIL RND range %.9g\n", (double)X()); fails++; break; } if (X() < lo) lo = X(); if (X() > hi) hi = X(); }
       chk_true("RND spread", lo < 0.1f && hi > 0.9f);

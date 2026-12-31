@@ -357,9 +357,12 @@ static void p_drg(void) {
     wait_ms(600);
 }
 
-static void p_rnd(void) { p_commit(); fstack[0] = math_random(); }
+/* RND：把 [0, 1) 的均匀随机数压入栈（X ← u，Y ← 旧 X，Z ← 旧 Y，T ← 旧 Z），
+   与 Enter 的压入语义一致；输入中先 COMMIT 再压入。 */
+static void p_rnd(void) { p_commit(); push_value(math_random()); }
 
-/* SEED：以 X 的浮点位模式（剥离符号位）设生成器种子，X 不变。
+/* SEED：以 X 的浮点位模式（剥离符号位）设生成器种子后消耗 X
+   （X ← Y、Y ← Z、Z ← T，T 不变），如把 X 当作参数传入。
    不校验 X：栈中值恒为有限数（运算经 p_check/p_binop_core 检查），
    即便 X 为 Inf/NaN，其位模式也是合法的非零状态；唯一非法的状态 0
    已由 math_random_seed 兜底。非整数、负数、0 均可作种子。 */
@@ -368,6 +371,7 @@ static void p_seed(void) {
     p_commit();
     v.f = fstack[0];
     math_random_seed(v.u & 0x7FFFFFFFu);
+    fstack[0] = fstack[1]; shift_down();
 }
 
 static void p_beep(void) { io_beep(); }
@@ -418,12 +422,12 @@ static __code const void (*const w_beep[])(void)        = { p_beep, p_exit };
 static __code const void (*const w_rnd[])(void)         = { p_rnd, p_exit };
 static __code const void (*const w_seed[])(void)        = { p_seed, p_exit };
 /* RNDI：X ← INT(lo + (hi−lo+1)·u)，lo=Y（先推）、hi=X（后推），
-   u 由 RND 产生。COMMIT 后 Enter 复制 hi、RND 生成 u、SWAP/3RD 把 lo
-   保存在 Z、SUB/one/ADD 得宽度、SWAP/MUL 得偏移、ADD 加 lo、INT 截断。
+   u 由 RND 压入。RND 后 X=u、Y=hi、Z=lo；SWAP/3RD 把 lo 取回 X，
+   SUB/one/ADD 得宽度、SWAP/MUL 得偏移、ADD 加 lo、INT 截断。
    Y 保留为 lo（与旧 C 版 shift_down 不同）。不做域检查（组合语义），
    浮点舍入极端情况下结果可能超出 hi（见设计 05 §3）。 */
 static __code const void (*const w_rndi[])(void)        = {
-    p_commit, p_enter, p_rnd, p_swap, p_3rd, p_sub,
+    p_commit, p_rnd, p_swap, p_3rd, p_sub,
     p_one, p_add, p_swap, p_mul, p_add, p_int, p_exit
 };
 

@@ -36,18 +36,18 @@
 
 ```c
 static __code const void (*const w_rndi[])(void) = {
-    p_commit, p_enter, p_rnd, p_swap, p_3rd, p_sub,
+    p_commit, p_rnd, p_swap, p_3rd, p_sub,
     p_one, p_add, p_swap, p_mul, p_add, p_int, p_exit
 };
 ```
 
 语义：`X ← INT(lo + (hi−lo+1)·u)`，`lo = Y`（先推）、`hi = X`（后推），
-`u = RND()`。推导（`push_value` 为 T←Z、Z←Y、Y←X、X←v）：
+`u = RND()`。`RND` 压入后 `X=u`、`Y=hi`、`Z=lo`，推导（`push_value`
+为 T←Z、Z←Y、Y←X、X←v）：
 
 | 步骤 | X | Y | Z | 说明 |
 |---|---|---|---|---|
-| COMMIT, Enter | hi | hi | lo | 复制 hi |
-| RND | u | hi | lo | 生成 u |
+| RND | u | hi | lo | 压入 u |
 | SWAP, 3RD | lo | hi | u | 把 lo 取回 X |
 | SUB, one, ADD | hi−lo+1 | u | lo | 宽度 |
 | SWAP, MUL | (hi−lo+1)·u | lo | — | 偏移 |

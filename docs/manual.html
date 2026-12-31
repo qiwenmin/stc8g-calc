@@ -317,9 +317,9 @@
 <p>都在 Fn 页 2，先按两次 <kbd class="fn">Fn</kbd>。</p>
 <table>
   <tr><th>键</th><th>名称</th><th>效果</th></tr>
-  <tr><td><kbd>1</kbd></td><td>RND</td><td>X 换成 0 到 1 之间（不含 1）的均匀随机数，其他栈不变</td></tr>
+  <tr><td><kbd>1</kbd></td><td>RND</td><td>把 0 到 1 之间（不含 1）的均匀随机数压入栈（X 换成随机数，Y/Z/T 下沉）</td></tr>
   <tr><td><kbd>2</kbd></td><td>RNDI</td><td>X 换成 Y 到 X 之间的均匀随机整数（含两端），先输入下限、再输入上限；Y 保留为下限</td></tr>
-  <tr><td><kbd>3</kbd></td><td>SEED</td><td>以 X 设随机种子（任意数：整数、小数、正负、0 均可），X 不变。设好种子后每次都得到同一序列</td></tr>
+  <tr><td><kbd>3</kbd></td><td>SEED</td><td>以 X 设随机种子（任意数：整数、小数、正负、0 均可），然后消耗 X（X 换成 Y）。设好种子后每次都得到同一序列</td></tr>
 </table>
 
 <p>没有设种子时，种子由上电计时器取值决定（不是真随机），每次开机序列不同。需要可复现的序列时先用 SEED 设定，例如：</p>

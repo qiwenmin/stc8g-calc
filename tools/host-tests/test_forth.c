@@ -123,6 +123,7 @@ int main(void) {
     R(); D("5"); P0(2); P2(8); chk("ABS -5", X(), 5, 0);
     R(); D("5"); P2(9); chk("5!", X(), 120, 0);
     R(); D("35"); P2(9); chk_true("35! overflow err", forth_err_flag());
+    R(); D("256"); P2(9); chk_true("256! overflow err (uint8_t 回归)", forth_err_flag());
 
     /* ---- 组合词条精度扫掠：sin/acos/log10/10^x 全部经 Forth 词条 ---- */
     { double d; float x;

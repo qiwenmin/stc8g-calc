@@ -22,6 +22,10 @@ static void chk(const char *name, math_err e, float got, double ref) {
     double tol = 1e-5;   /* float(24bit) 下大角度归约的绝对误差 ~ |x|*2^-24 ≈ 1e-6，取 1e-5 为上限 */
     if (err > tol) { printf("  FAIL %-10s got %.9g ref %.9g relerr %.2e\n", name, got, ref, err); fails++; }
 }
+static void chk_true(const char *name, int cond) {
+    count++;
+    if (!cond) { printf("  FAIL %-10s expected true\n", name); fails++; }
+}
 static void chk_err(const char *name, math_err e, math_err want) {
     if (e != want) { printf("  FAIL %-10s got err %d want %d\n", name, e, want); fails++; }
 }
@@ -72,9 +76,20 @@ int main(void) {
     
     printf("root worst relerr (via pow) %.2e\n", worst_err);
     printf("root worst relerr %.2e\n", worst_err);
-    /* factorial */
-    /* factorial: moved to Page 2 */
-    /* factorial moved to Page 2 */
+    /* factorial：边界与 uint8_t 截断回归（256/257 不得误返回 1） */
+    { float v; { math_err ee = ((last_v = math_factorial(0)), math_err_last()); chk("0!", ee, last_v, 1.0); }
+      { math_err ee = ((last_v = math_factorial(5)), math_err_last()); chk("5!", ee, last_v, 120.0); }
+      { math_err ee = ((last_v = math_factorial(256)), math_err_last()); chk_err("256! overflow", ee, M_OVERFLOW); }
+      { math_err ee = ((last_v = math_factorial(257)), math_err_last()); chk_err("257! overflow", ee, M_OVERFLOW); }
+      { math_err ee = ((last_v = math_factorial(200)), math_err_last()); chk_err("200! overflow", ee, M_OVERFLOW); }
+      { math_err ee = ((last_v = math_factorial(2.5f)), math_err_last()); chk_err("2.5! domain", ee, M_DOMAIN); } }
+    /* 16 位 int 转换守卫：越界不做未定义转换 */
+    chk_true("is_int(40000) false", !math_is_int(40000.0f));
+    chk_true("is_int(-32768) false", !math_is_int(-32768.0f));
+    chk_true("is_int(32767) true", math_is_int(32767.0f));
+    { float v; { math_err ee = ((last_v = math_pow(-2, 0.5f)), math_err_last()); chk_err("(-2)^0.5 domain", ee, M_DOMAIN); } }
+    { float v; { math_err ee = ((last_v = math_exp(1e38f)), math_err_last()); chk_err("exp(1e38) overflow", ee, M_OVERFLOW); }
+      { math_err ee = ((last_v = math_exp(-1e38f)), math_err_last()); chk_err("exp(-1e38) overflow", ee, M_OVERFLOW); } }
     /* random：重播确定性（与 Python 参考 xorshift32 同种子逐位一致）与区间 */
     {
         float first[5], again[5]; int i;

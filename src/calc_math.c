@@ -31,10 +31,25 @@ bool math_finite(float x) {
 
 float math_absf(float x) { return (x < 0.0f) ? -x : x; }
 
-/* x 是否为 16 位可表示的整数（|x| < 32768 且无小数部分） */
-bool math_is_int(float x) { return x == (float)(int)x; }
-/* x 的整数部分（调用方须先 math_is_int） */
-int math_trunc(float x) { return (int)x; }
+/* float 的位模式（指数域判定用） */
+static uint32_t fbits(float x) { union { float f; uint32_t u; } v; v.f = x; return v.u; }
+/* |x| >= 2^15（指数域 >= 142）：16 位 int 的 float→int 转换越界判定，
+   用位模式一次整数比较替代浮点比较（SDCC 浮点比较代码很贵） */
+static bool f_abs_ge_2p15(float x) { return (fbits(x) & 0x7F800000u) >= 0x47000000u; }
+/* |x| >= 128（指数域 >= 134） */
+static bool f_abs_ge_128(float x) { return (fbits(x) & 0x7F800000u) >= 0x43000000u; }
+
+/* x 是否为 16 位可表示的整数（|x| < 32768 且无小数部分）。
+   16 位 int 的 float→int 转换对越界值未定义，先按范围判定再转换。 */
+bool math_is_int(float x) {
+    if (f_abs_ge_2p15(x)) return false;
+    return x == (float)(int)x;
+}
+/* x 的整数部分（调用方须先 math_is_int；越界防御性返回 0，避免未定义转换） */
+int math_trunc(float x) {
+    if (f_abs_ge_2p15(x)) return 0;
+    return (int)x;
+}
 
 float math_scale10(float x, int n) {
     int i;
@@ -215,6 +230,9 @@ float math_ln(float x) {
 static float exp_core(float x) {
     float r, sum;
     int k;
+    /* |x| >= 128 时 x/LN2 超出 16 位 int 转换范围（未定义）；128..90 之间
+       仍由下方 k>127 / k<-127 分支报错，行为不变。 */
+    if (f_abs_ge_128(x)) { last_err = M_OVERFLOW; return 0.0f; }
     k = (int)(x / LN2 + (x >= 0.0f ? 0.5f : -0.5f));     /* round */
     /* Cody-Waite：k*ln2 拆成 hi（尾数低位为 0，乘整数无舍入）+ lo 两次相减 */
     r = x - (float)k * LN2_HI;
@@ -263,6 +281,9 @@ float math_pow(float y, float x) {
         return 0.0f;
     }
     if (y < 0.0f) {
+        /* 负底须整数次幂（pow_root_core 已先行检查，此处兜底，避免对
+           大/非整数次幂做未定义的 float→int 截断） */
+        if (!math_is_int(x)) { last_err = M_DOMAIN; return 0.0f; }
         xi = math_trunc(x);
         l = math_ln(-y);
         if (last_err != M_OK) return 0.0f;
@@ -282,6 +303,7 @@ float math_factorial(float x) {
     uint8_t n, i;
     last_err = M_OK;
     if (x < 0.0f || !math_is_int(x)) { last_err = M_DOMAIN; return 0.0f; }
+    if (x > 200.0f) { last_err = M_OVERFLOW; return 0.0f; }  /* 先判界再截 uint8_t：256 被截成 0 会误返回 1 */
     n = math_trunc(x);
     if (n > 200) { last_err = M_OVERFLOW; return 0.0f; }
     for (i = 2; i <= n; i++) {

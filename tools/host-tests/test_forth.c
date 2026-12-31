@@ -142,6 +142,31 @@ int main(void) {
         P1(18); chk_rel("LOG 10^k", X(), k, 1e-4);
     } }
 
+    /* ---- 随机数（设计 04）：SEED 42 后序列与 Python 参考 xorshift32 一致 ---- */
+    { float seq[5] = { 0.0280153155f, 0.42393154f, 0.22586536f, 0.041792631f, 0.69456774f };
+      int i; float lo, hi;
+      R(); D("42"); P2(14); chk("SEED keeps X", X(), 42, 0); chk_true("SEED no err", !forth_err_flag());
+      for (i = 0; i < 5; i++) { P2(12); chk("SEED 42 RND seq", X(), seq[i], 1e-7f); }
+      R(); D("42"); P0(18); P2(14); P2(12); chk("SEED via Enter RND", X(), seq[0], 1e-7f);
+      R(); D("43"); P2(14); P2(12); chk_true("SEED 43 differs", X() != seq[0]);
+      R(); D("7"); P0(18); D("8"); P0(18); P2(12); chk("RND keeps Y", Y(), 7, 0);
+      R(); lo = 1.0f; hi = 0.0f;
+      for (i = 0; i < 2000; i++) { P2(12); count++; if (!(X() >= 0.0f && X() < 1.0f)) { printf("  FAIL RND range %.9g\n", (double)X()); fails++; break; } if (X() < lo) lo = X(); if (X() > hi) hi = X(); }
+      chk_true("RND spread", lo < 0.1f && hi > 0.9f);
+      /* RNDI：SEED 42 后 [1,6] 序列 1,3,2,1,5,4 */
+      { int want[6] = { 1, 3, 2, 1, 5, 4 };
+        R(); D("42"); P2(14);
+        for (i = 0; i < 6; i++) { D("1"); P0(18); D("6"); P2(13); chk("RNDI [1,6] seq", X(), want[i], 0); }
+        D("5"); P0(18); D("5"); P2(13); chk("RNDI lo==hi", X(), 5, 0);
+        D("3"); P0(2); P0(18); D("2"); P2(13); chk_true("RNDI [-3,2] in range", X() >= -3.0f && X() <= 2.0f && X() == (float)(int)X());
+      }
+      R(); D("6"); P0(18); D("1"); P2(13); chk_true("RNDI lo>hi err", forth_err_flag()); chk("RNDI err X kept", X(), 6, 0);
+      R(); D("1.5"); P0(18); D("3"); P2(13); chk_true("RNDI non-int err", forth_err_flag());
+      R(); D("0"); P2(14); chk_true("SEED 0 err", forth_err_flag());
+      R(); D("2.5"); P2(14); chk_true("SEED non-int err", forth_err_flag());
+      R(); D("1"); P0(1); D("8"); P2(14); chk_true("SEED 1e8 err", forth_err_flag());
+    }
+
     printf("\n%d checks, %d failures\n", count, fails);
     return fails != 0;
 }

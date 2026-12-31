@@ -293,3 +293,53 @@ float math_factorial(float x) {
 
 math_err math_err_last(void) { return last_err; }
 void math_clear_err(void) { last_err = M_OK; }
+
+/* ---------------- 随机数：xorshift32 ---------------- */
+/* 状态按 4 个 uint8_t 存放（rs0 最低字节），三条移位全部手写成字节运算：
+   SDCC 的 16/32 位移位序列在组合表达式里依赖残留进位（实测
+   `(ohi<<13) | (olo>>3)` 在目标机上算错，主机 gcc 却正确），
+   字节运算则逐条可核。低位质量差，只取高 24 位。
+   种子 0 是吸收态，兜底为固定非零常数。 */
+static uint8_t rs0, rs1, rs2, rs3;
+
+void math_random_seed(uint32_t seed) {
+    uint32_t v = seed ? seed : 0x9E3779B9u;
+    rs0 = (uint8_t)v;
+    rs1 = (uint8_t)(v >> 8);
+    rs2 = (uint8_t)(v >> 16);
+    rs3 = (uint8_t)(v >> 24);
+}
+
+/* x ^= x << 13：新字节 1 取旧字节 0 的低 3 位，新字节 2 取旧字节 0 的
+   高 5 位与旧字节 1 的低 3 位，依次类推（见设计 04 §3） */
+static void xs_shl13(void) {
+    uint8_t b0 = rs0, b1 = rs1, b2 = rs2;
+    rs0 ^= 0;
+    rs1 ^= (uint8_t)(b0 << 5);
+    rs2 ^= (uint8_t)((b0 >> 3) | (b1 << 5));
+    rs3 ^= (uint8_t)((b1 >> 3) | (b2 << 5));
+}
+
+/* x ^= x >> 17：只剩新字节 0、1（旧字节 2、3 的高位部分），字节 2、3 不变 */
+static void xs_shr17(void) {
+    rs0 ^= (uint8_t)((rs2 >> 1) | (rs3 << 7));
+    rs1 ^= (uint8_t)(rs3 >> 1);
+}
+
+/* x ^= x << 5 */
+static void xs_shl5(void) {
+    uint8_t b0 = rs0, b1 = rs1, b2 = rs2;
+    rs0 ^= (uint8_t)(b0 << 5);
+    rs1 ^= (uint8_t)((b0 >> 3) | (b1 << 5));
+    rs2 ^= (uint8_t)((b1 >> 3) | (b2 << 5));
+    rs3 ^= (uint8_t)((b2 >> 3) | (rs3 << 5));
+}
+
+float math_random(void) {
+    xs_shl13();
+    xs_shr17();
+    xs_shl5();
+    /* 高 24 位 / 2^24：((rs3<<8)|rs2 + rs1/256) / 65536，只用已链接的浮点运算 */
+    return ((float)(((uint16_t)rs3 << 8) | rs2)
+            + (float)rs1 * (1.0f / 256.0f)) * (1.0f / 65536.0f);
+}

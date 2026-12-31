@@ -4,6 +4,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 typedef enum {
     M_OK = 0,
@@ -46,3 +47,9 @@ float math_factorial(float x);        /* x!，x 为非负整数 */
 /* 最近一次运算的错误码（M_OK 表示成功）。所有 math_* 函数执行前清零。 */
 math_err math_err_last(void);
 void math_clear_err(void);              /* 清除错误码 */
+
+/* 随机数：xorshift32 状态（恒非 0），每次调用推进一次。
+   math_random_seed(0) 兜底为固定非零常数。math_random 返回 [0, 1) 的
+   均匀数（取状态高 24 位除以 2^24）。非密码学用途。 */
+void math_random_seed(uint32_t seed);
+float math_random(void);

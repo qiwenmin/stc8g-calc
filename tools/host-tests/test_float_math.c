@@ -75,6 +75,19 @@ int main(void) {
     /* factorial */
     /* factorial: moved to Page 2 */
     /* factorial moved to Page 2 */
+    /* random：重播确定性（与 Python 参考 xorshift32 同种子逐位一致）与区间 */
+    {
+        float first[5], again[5]; int i;
+        math_random_seed(0x42280000u);   /* 42.0 的浮点位模式，即 SEED 42 */
+        for (i = 0; i < 5; i++) first[i] = math_random();
+        math_random_seed(0x42280000u);
+        for (i = 0; i < 5; i++) again[i] = math_random();
+        for (i = 0; i < 5; i++) { count++; if (first[i] != again[i]) { printf("  FAIL rnd reseed[%d] %.9g != %.9g\n", i, (double)first[i], (double)again[i]); fails++; } }
+        if (fabs((double)first[0] - 0.0280153155) > 1e-7 || fabs((double)first[4] - 0.69456774) > 1e-7) { printf("  FAIL rnd seed42 seq %.9g %.9g\n", (double)first[0], (double)first[4]); fails++; count += 2; }
+        math_random_seed(0);
+        for (i = 0; i < 10000; i++) { float v = math_random(); count++; if (!(v >= 0.0f && v < 1.0f)) { printf("  FAIL rnd range %.9g\n", (double)v); fails++; break; } }
+    }
+
     printf("\n%d checks, %d failures\n", count, fails);
     return fails != 0;
 }

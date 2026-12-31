@@ -814,6 +814,7 @@ class CPU:
             0x20: self._h34,
             0x21: self._h92,
             0x22: self._h17,
+            0x23: self._h27,   # RL A（rotate left through carry）
             0x24: self._h85,
             0x25: self._h85,
             0x26: self._h85,

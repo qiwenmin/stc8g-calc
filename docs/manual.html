@@ -63,6 +63,7 @@
     <li><a href="#fn">Fn 键</a></li>
     <li><a href="#func">函数</a></li>
     <li><a href="#stack-ops">栈操作</a></li>
+    <li><a href="#random">随机数</a></li>
     <li><a href="#power">电源</a></li>
     <li><a href="#errors">错误信息</a></li>
     <li><a href="#limits">精度与限制</a></li>
@@ -137,7 +138,7 @@
   <div class="fn">Fn</div><div>⇄</div><div>DROP</div><div>ROLL</div>
   <div>CLX</div><div>CLST</div><div>INT</div><div>FRAC</div>
   <div>ABS</div><div>x!</div><div class="empty">—</div><div class="empty">—</div>
-  <div class="empty">—</div><div class="empty">—</div><div class="empty">—</div><div class="empty">—</div>
+  <div>RND</div><div>RNDI</div><div>SEED</div><div class="empty">—</div>
   <div class="empty">—</div><div class="empty">—</div><div class="empty">—</div><div class="empty">—</div>
 </div>
 <p style="color:var(--muted); font-size:.9em">虚线格是预留位，按下蜂鸣，无功能。</p>
@@ -311,7 +312,26 @@
 </div>
 
 <!-- ===================================================== -->
-<h2 id="power">10. 电源</h2>
+<h2 id="random">10. 随机数</h2>
+
+<p>都在 Fn 页 2，先按两次 <kbd class="fn">Fn</kbd>。</p>
+<table>
+  <tr><th>键</th><th>名称</th><th>效果</th></tr>
+  <tr><td><kbd>1</kbd></td><td>RND</td><td>X 换成 0 到 1 之间（不含 1）的均匀随机数，其他栈不变</td></tr>
+  <tr><td><kbd>2</kbd></td><td>RNDI</td><td>X 换成 Y 到 X 之间的均匀随机整数（含两端），先输入下限、再输入上限；须为整数且 |值| &lt; 32768、跨度 &lt; 32768，否则报 <code>E-B0</code></td></tr>
+  <tr><td><kbd>3</kbd></td><td>SEED</td><td>以 X 设随机种子（整数 1 到 16777215），X 不变。设好种子后每次都得到同一序列</td></tr>
+</table>
+
+<p>没有设种子时，种子由上电计时器取值决定（不是真随机），每次开机序列不同。需要可复现的序列时先用 SEED 设定，例如：</p>
+<div class="example">
+  <b>种子 42 后掷两次骰子</b><br>
+  <kbd>4</kbd><kbd>2</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>3</kbd>（SEED）<br>
+  <kbd>1</kbd> <kbd>Enter</kbd> <kbd>6</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>2</kbd>（RNDI）→ <span class="disp"> 1.000 00</span><br>
+  <kbd>1</kbd> <kbd>Enter</kbd> <kbd>6</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>2</kbd> → <span class="disp"> 3.000 00</span>
+</div>
+
+<!-- ===================================================== -->
+<h2 id="power">11. 电源</h2>
 
 <table>
   <tr><th>操作</th><th>效果</th></tr>
@@ -323,7 +343,7 @@
 <p>开机后固件会等 <kbd>ON/←</kbd> 完全松开才响应其他键，避免开机键的释放被当成一次退格。</p>
 
 <!-- ===================================================== -->
-<h2 id="errors">11. 错误信息</h2>
+<h2 id="errors">12. 错误信息</h2>
 
 <p>出错时屏幕显示错误码，蜂鸣一声，栈保持出错前的状态。按任意键恢复。</p>
 
@@ -335,7 +355,7 @@
 </table>
 
 <!-- ===================================================== -->
-<h2 id="limits">12. 精度与限制</h2>
+<h2 id="limits">13. 精度与限制</h2>
 
 <ul>
   <li>数值范围：±1.2 × 10⁻³⁸ 到 ±3.4 × 10³⁸</li>

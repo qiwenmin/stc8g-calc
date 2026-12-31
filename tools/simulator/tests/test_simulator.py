@@ -34,9 +34,9 @@ class TestHexLoader(unittest.TestCase):
         self.assertEqual(len(code), 65536)
         # 复位向量：LJMP GSINIT（0x006B），随后 MOV SP,#0x24 再 LCALL _main
         self.assertEqual(list(code[:3]), [0x02, 0x00, 0x6B])
-        # Timer2 中断向量 0x63：LJMP _timer2_isr（0x3511）
-        self.assertEqual(list(code[0x63:0x66]), [0x02, 0x35, 0x11])
-        self.assertEqual(code[0x3DB5], 0xFF)
+        # Timer2 中断向量 0x63：LJMP _timer2_isr（0x3A9D）
+        self.assertEqual(list(code[0x63:0x66]), [0x02, 0x3A, 0x9D])
+        self.assertEqual(code[0x434D], 0xFF)
 
     def test_checksum_error(self):
         bad = _hex_record(0, [0x01, 0x02])[:-2] + "00"  # 故意破坏校验和
@@ -64,8 +64,8 @@ class TestCpuSmoke(unittest.TestCase):
         cpu.reset()
         for _ in range(100):
             cpu.step()
-        # GSINIT 已执行：SP 被设为 0x24（见 startup：MOV SP,#0x24 @ 0x6C）
-        self.assertEqual(cpu.read_sfr(0x81), 0x24)
+        # GSINIT 已执行：SP 被设为 0x35（见 firmware.mem 的栈布局）
+        self.assertEqual(cpu.read_sfr(0x81), 0x35)
         self.assertGreater(cpu.pc, 0x6B)
 
 
@@ -106,7 +106,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_boot_banner_then_zero(self):
         m = Machine(HEX_PATH)
         m.run_until_ms(300)
-        self.assertEqual(m.display_text(), "b33     ")
+        self.assertEqual(m.display_text(), "b34     ")
         m.run_until_ms(1500)
         self.assertEqual(m.display_text(), " 0.000 00")
         self.assertTrue(m.powered)
@@ -132,6 +132,28 @@ class TestMachineEndToEnd(unittest.TestCase):
             self.m.press(k, hold_ms=120, gap_ms=60)
             self.m.run_until_ms(self.m.cpu.sim_ms + 150)
         self.assertEqual(self.m.display_text(), " 3.300 00")
+
+    def _press(self, k):
+        self.m.press(k, hold_ms=120, gap_ms=60)
+        self.m.run_until_ms(self.m.cpu.sim_ms + 150)
+
+    def test_random_seed42_sequence(self):
+        # 42 Fn Fn 3（SEED）→ Fn Fn 1（RND）×5：与主机测试/参考实现同序列
+        for k in (8, 13, 0, 0, 14):
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 42.00 00")  # SEED 不改 X
+        for expect in (" 28.02-03", " 423.9-03", " 225.9-03",
+                       " 41.79-03", " 694.6-03"):
+            self._press(0); self._press(0); self._press(12)
+            self.assertEqual(self.m.display_text(), expect)
+
+    def test_random_int_range(self):
+        # SEED 42 后 1 ENTER 6 Fn Fn 2（RNDI）：首个结果 1，∈[1,6] 整数
+        for k in (8, 13, 0, 0, 14):
+            self._press(k)
+        for k in (12, 18, 14, 0, 0, 13):
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 1.000 00")
 
 
 if __name__ == "__main__":

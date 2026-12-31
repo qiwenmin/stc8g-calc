@@ -7,7 +7,7 @@
 | 文件 | 内容 | 依赖 |
 |---|---|---|
 | `test_float_math.c` | 数学库精度（对照 libm `double`）与错误码 | `src/calc_math.c` |
-| `test_forth.c` | Forth 字典行为：输入规则、Page 0/1/2 规范、错误处理 | `src/forth.c`, `src/calc_math.c`, `src/display_fmt.c`, `mock_io.c` |
+| `test_forth.c` | Forth 字典行为：输入规则、Page 0/1/2 规范、错误处理、随机数（`SEED` 序列确定性、`RND` 区间、`RNDI` 域） | `src/forth.c`, `src/calc_math.c`, `src/display_fmt.c`, `mock_io.c` |
 | `mock_io.c/.h` | 显示缓冲的桩实现（`cap_buf`），外加 `io_millis`/`io_beep` 桩 | — |
 
 `test_forth.c` 通过 `forth_press(page, key_id)` 模拟按键，页/key_id 布局

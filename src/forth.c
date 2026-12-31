@@ -154,6 +154,8 @@ void forth_init(void) {
     err_flag = false; saved_x = 0.0f;
     clear_input();
     ip = 0xFFFF;
+    /* 上电默认种子：计时器取值混合（非真随机熵源）；恒非 0，见设计 04 §1 */
+    math_random_seed((uint32_t)(unsigned int)io_millis() + 0x9E3779B9u);
 }
 
 /* ================================================================
@@ -350,6 +352,41 @@ static void p_drg(void) {
     wait_ms(600);
 }
 
+static void p_rnd(void) { p_commit(); fstack[0] = math_random(); }
+
+/* 整数随机 [Y, X] 含两端（Y 先推、X 后推，与 x^y 顺序一致）；
+   域检查在入栈之前，出错时栈不变。|lo|,|hi| < 32768 且 hi−lo < 32768
+   （16 位 int 约定，与 INT/FRAC 一致）。 */
+static void p_rndi(void) {
+    float ox, oy, width, off;
+    int offset;
+    if (input_active) { ox = parse_input(); oy = fstack[0]; }
+    else { ox = fstack[0]; oy = fstack[1]; }
+    if (oy > ox || ox - oy >= 32768.0f ||
+        ox >= 32768.0f || ox <= -32768.0f || oy >= 32768.0f || oy <= -32768.0f ||
+        !math_is_int(ox) || !math_is_int(oy)) { set_error("E-B0"); return; }
+    if (input_active) push_input();
+    width = ox - oy + 1.0f;
+    off = math_random() * width;
+    if (off >= width) off = width - 1.0f;      /* 舍入钳制：结果不超过 hi */
+    offset = trunc_16(off);
+    fstack[0] = oy + (float)offset;
+    shift_down();
+}
+
+/* SEED：X（整数 1..16777215）设为生成器种子，X 不变；0 为 xorshift 吸收态。
+   种子取 X 的浮点位模式（剥离符号位）：位模式恒非 0 且不同整数互不相同，
+   无需浮点除法换算，仍保证“同种子 → 同序列”。 */
+static void p_seed(void) {
+    union { float f; uint32_t u; } v;
+    p_commit();
+    if (!math_is_int(fstack[0]) || fstack[0] < 1.0f || fstack[0] > 16777215.0f) {
+        set_error("E-B0"); return;
+    }
+    v.f = fstack[0];
+    math_random_seed(v.u & 0x7FFFFFFFu);
+}
+
 static void p_beep(void) { io_beep(); }
 
 static __code const float const_table[2] = { 3.14159265f, 2.71828183f };
@@ -380,8 +417,8 @@ static __code const void (*const w_powroot[])(void) = { p_pow_root, p_exit };
  *   bit7=0：colon 词条，低 4 位 = colon_words 索引，高 4 位 = param
  *           （数字键 0..9；一元函数为 unary_table 索引；
  *            四则 0+ 1− 2× 3÷；常数 0=π 1=e；x^y/root 0/1）
- *   高 nibble 为 0xA：单原语，低 4 位 = prims 索引（param 恒为 0）
- *           （colon 的 param ≤ 9，高 nibble ≤ 9，与 0xA 不重叠）
+ *   e ≥ 0xA0：单原语，索引 = e − 0xA0（prims[]，param 恒为 0）
+ *           （colon 的 param ≤ 9、高 nibble ≤ 9，编码 ≤ 0x9F，与 0xA0 不重叠）
  * 布局与原 handle_key / page1_op / page2_op 完全一致。
  * ================================================================ */
 #define KB(colon_idx, param) ((uint8_t)(((param) << 4) | (colon_idx)))
@@ -391,10 +428,11 @@ static __code const void (*const w_powroot[])(void) = { p_pow_root, p_exit };
 static __code const cfa_array colon_words[9] = {
     w_unary, w_sin, w_acos, w_log, w_pow10, w_binop, w_digit, w_lit, w_powroot
 };
-static __code const prim_fn prims[16] = {
+static __code const prim_fn prims[19] = {
     p_dot, p_chs, p_ee, p_del, p_clear_input, p_enter,
     p_int, p_frac, p_abs, p_swap, p_drop, p_roll,
-    p_clx, p_clst, p_drg, p_beep
+    p_clx, p_clst, p_drg, p_beep,
+    p_rnd, p_rndi, p_seed
 };
 
 static __code const uint8_t key_bytes[3][20] = {
@@ -412,11 +450,11 @@ static __code const uint8_t key_bytes[3][20] = {
         KB(0, 8), KB(0, 6), KB(4, 6), KB(8, 0),
         KB(0, 0), KB(0, 5), KB(3, 5), KB(8, 1)
     },
-    { /* Fn 页 2 */
+    { /* Fn 页 2：S13/S14/S15 为 RND/RNDI/SEED（设计 04），其余预留蜂鸣 */
         KB_NONE, KB_PRIM(9), KB_PRIM(10), KB_PRIM(11),
         KB_PRIM(12), KB_PRIM(13), KB_PRIM(6), KB_PRIM(7),
         KB_PRIM(8), KB(0, 9), KB_PRIM(15), KB_PRIM(15),
-        KB_PRIM(15), KB_PRIM(15), KB_PRIM(15), KB_PRIM(15),
+        KB_PRIM(16), KB_PRIM(17), KB_PRIM(18), KB_PRIM(15),
         KB_PRIM(15), KB_PRIM(15), KB_PRIM(15), KB_PRIM(15)
     }
 };
@@ -446,7 +484,7 @@ void forth_press(uint8_t page, uint8_t key_id) {
     e = key_bytes[page][key_id];
     if (e == KB_NONE) { forth_refresh(); return; }   /* Fn 由 main.c 处理 */
     if (e >= 0xA0) {
-        prim_fn fn = prims[e & 0x0F];
+        prim_fn fn = prims[e - 0xA0];
         fn();
     } else {
         param = e >> 4;

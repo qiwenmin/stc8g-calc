@@ -176,7 +176,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_boot_banner_then_zero(self):
         m = Machine(HEX_PATH)
         m.run_until_ms(300)
-        self.assertEqual(m.display_text(), "b53     ")
+        self.assertEqual(m.display_text(), "b54     ")
         m.run_until_ms(1500)
         self.assertEqual(m.display_text(), " 0.000 00")
         self.assertTrue(m.powered)
@@ -202,11 +202,19 @@ class TestMachineEndToEnd(unittest.TestCase):
         start = _xram_symbols()["_fstack"]
         return struct.unpack("<4f", self.m.cpu.xram[start:start + 16])
 
+    def test_exponent_accepts_two_digits(self):
+        for k in (12, 1, 13, 14, 18):  # 1 EE 23 ENTER
+            self._press(k)
+        self.assertAlmostEqual(self._stack()[0], 1e23, delta=1e16)
+        for k in (12, 1, 12, 13, 14, 18):  # 1 EE 1234 ENTER，第三、四位忽略
+            self._press(k)
+        self.assertAlmostEqual(self._stack()[0], 1e12, delta=1e6)
+
     def test_input_overflow_preserves_stack(self):
         for k in (4, 18):  # 7 ENTER
             self._press(k)
         before = self._stack()
-        for k in (12, 1, 10, 10, 10, 18):  # 1 EE 999 ENTER
+        for k in (12, 1, 5, 5, 18):  # 1 EE 99 ENTER
             self._press(k)
         self.assertEqual(self.m.display_text(), "E-0F    ")
         self.assertEqual(self._stack(), before)
@@ -217,7 +225,8 @@ class TestMachineEndToEnd(unittest.TestCase):
         before = self._stack()
         # RNDI 的第一个 CFA 就是 p_commit；输入溢出后必须停止后续 CFA，
         # forth_press 的 RNDI 快照恢复也应保持原栈。
-        for k in (12, 1, 8, 8, 8, 0, 0, 13):  # 1 EE 444，Fn Fn RNDI
+        # 1 EE 99，Fn Fn RNDI：两位指数也可能因单精度范围溢出
+        for k in (12, 1, 5, 5, 0, 0, 13):
             self._press(k)
         self.assertEqual(self.m.display_text(), "E-0F    ")
         self.assertEqual(self._stack(), before)

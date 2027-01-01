@@ -23,7 +23,7 @@ __xdata static char mant[17];        /* 7 位有效数字 + 前导 0（小数点
 static uint8_t mant_len;
 static uint8_t dot_pos;              /* 0xFF = 无点 */
 static bool in_neg;
-__xdata static char expo[5];
+__xdata static char expo[3];
 static uint8_t expo_len;
 static bool exp_neg;
 static bool exp_mode;
@@ -168,7 +168,7 @@ void forth_init(void) {
  * ================================================================ */
 static void handle_digit(uint8_t ch) {
     if (exp_mode) {
-        if (expo_len < 3) { expo[expo_len++] = (char)ch; expo[expo_len] = 0; }
+        if (expo_len < 2) { expo[expo_len++] = (char)ch; expo[expo_len] = 0; }
         return;
     }
     if (mant_digit_count() >= 7) return;

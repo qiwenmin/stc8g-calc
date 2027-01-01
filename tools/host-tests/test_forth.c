@@ -76,10 +76,13 @@ int main(void) {
     R(); D("0.00000012345678"); P0(18); chk("7 sig digits", X(), 1.234567e-7f, 1e-12f);
     R(); D("1.3"); P0(1); D("12"); P0(18); chk("1.3 EE 12", X(), 1.3e12f, 1e6f);
     R(); D("7"); P0(18);
-    D("1"); P0(1); D("999"); P0(18);
-    chk_true("EE 999 overflow err", forth_err_flag());
-    chk("EE 999 X kept", X(), 7, 0); chk("EE 999 Y kept", Y(), 0, 0);
-    chk_true("EE 999 input kept", !forth_input_active());
+    D("1"); P0(1); D("99"); P0(18);
+    chk_true("EE 99 overflow err", forth_err_flag());
+    chk("EE 99 X kept", X(), 7, 0); chk("EE 99 Y kept", Y(), 0, 0);
+    chk_true("EE 99 input cleared", !forth_input_active());
+    R(); D("1"); P0(1); D("129"); P0(18);
+    chk_true("EE 129 no error", !forth_err_flag());
+    chk("EE third digit ignored", X(), 1e12f, 1e6f);
     R(); D("7"); P0(18);
     D("1"); P0(1); D("38"); P0(18);
     chk_true("EE 38 no error", !forth_err_flag());
@@ -197,22 +200,22 @@ int main(void) {
 
     /* 输入溢出：COMMIT 不入栈，组合词条后续 CFA 停止 */
     R(); D("7"); P0(18); D("8"); P0(18);
-    D("1"); P0(1); D("999"); P2(13); /* RNDI */
+    D("1"); P0(1); D("99"); P2(13); /* RNDI */
     chk_true("RNDI input overflow err", forth_err_flag());
     chk("RNDI input overflow X kept", X(), 8, 0);
     chk("RNDI input overflow Y kept", Y(), 7, 0);
     chk("RNDI input overflow Z kept", Z(), 0, 0);
     /* 直接原语后的计算也必须停止：INT 不得继续改写 X */
-    R(); D("7"); P0(18); D("1"); P0(1); D("999"); P2(6);
+    R(); D("7"); P0(18); D("1"); P0(1); D("99"); P2(6);
     chk_true("INT input overflow err", forth_err_flag());
     chk("INT input overflow X kept", X(), 7, 0);
     /* x^y/root 的预检查须把非有限输入识别为溢出，而非域错误 */
-    R(); D("2"); P0(18); D("1"); P0(1); D("999"); P1(15);
+    R(); D("2"); P0(18); D("1"); P0(1); D("99"); P1(15);
     chk_true("POW input overflow err", forth_err_flag());
     chk("POW input overflow X kept", X(), 2, 0);
     /* 下溢为 0 是有限 float，不属于本次非有限值修复范围 */
     R(); D("7"); P0(18);
-    D("1"); P0(1); P0(2); D("999"); P0(18);
+    D("1"); P0(1); P0(2); D("99"); P0(18);
     chk_true("EE negative underflow no err", !forth_err_flag());
     chk("EE negative underflow zero", X(), 0, 0);
 

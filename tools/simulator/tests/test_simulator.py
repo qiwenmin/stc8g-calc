@@ -139,7 +139,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_boot_banner_then_zero(self):
         m = Machine(HEX_PATH)
         m.run_until_ms(300)
-        self.assertEqual(m.display_text(), "b47     ")
+        self.assertEqual(m.display_text(), "b48     ")
         m.run_until_ms(1500)
         self.assertEqual(m.display_text(), " 0.000 00")
         self.assertTrue(m.powered)

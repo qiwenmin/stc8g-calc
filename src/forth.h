@@ -9,16 +9,10 @@
 
 /* 最小 Forth 解释器 + threaded code 计算器字典。
    解释器：内循环 forth_run 从 code 空间的代码域（CFA 数组）逐个取
-   16 位 cell（函数指针），跳到对应原语（C 函数）；词条以 NULL CFA 结束。
+   16 位函数指针（CFA 数组），跳到对应原语（C 函数）；词条以 NULL CFA 结束。
    无返回栈、无嵌套调用：词条是扁平的
    原语序列，组合靠词条本身编排（见 design/05）。
    字典（词条）与键位表都在 code 空间，运行期不解释文本、不查名字。 */
-
-#if defined(__GNUC__)
-typedef uintptr_t fcell;            /* 主机测试：CFA 地址需完整指针宽度 */
-#else
-typedef uint16_t fcell;             /* 目标机：CFA / 数值地址的 16 位 cell */
-#endif
 
 void forth_init(void);
 

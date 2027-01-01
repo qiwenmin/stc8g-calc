@@ -55,14 +55,12 @@ static bool extract_digits(float av, uint8_t n) {
      [符号位][7 位有效数字，小数点在第 k 位后]
    例如 -42 显示为 "-42.00000"，1.3e9 显示为 " 1.300000"。
    正数时符号位留空。 */
-static void show_eng(float av, int d, bool neg, uint8_t ndig) {
-    int eng_exp, k, i, e_abs, r;
+static void show_eng(float av, int d, uint8_t r, bool neg, uint8_t ndig) {
+    int eng_exp, k, i, e_abs;
     uint8_t pos = 0;
-    /* eng_exp = d 向下取整到 3 的倍数：r = d mod 3 归到 [0,2] */
-    r = d % 3;
-    if (r < 0) r += 3;
+    /* r = d mod 3，在 fmt_value_ndig 的量级归一化中同步计算，避免整数取模。 */
     eng_exp = d - r;
-    k = d - eng_exp + 1;               /* 整数位数 1..3 */
+    k = r + 1;               /* 整数位数 1..3 */
     if (extract_digits(av, ndig)) {  /* 进位溢出：9.99→10.0 小数点右移，
                                            999.9→1000 则指数 +3 重归一 */
         if (k < 3) k++;
@@ -82,8 +80,12 @@ static void show_eng(float av, int d, bool neg, uint8_t ndig) {
         if (eng_exp < 0) io_display_put_char(pos, '-');
         pos++;                            /* 指数符号位固定占一位，正指数留空 */
         e_abs = (eng_exp < 0) ? -eng_exp : eng_exp;
-        io_display_put_char(pos++, (uint8_t)('0' + (uint8_t)(e_abs / 10)));
-        io_display_put_char(pos++, (uint8_t)('0' + (uint8_t)(e_abs % 10)));
+        {
+            uint8_t tens = 0;
+            while (e_abs >= 10) { e_abs -= 10; tens++; }
+            io_display_put_char(pos++, (uint8_t)('0' + tens));
+            io_display_put_char(pos++, (uint8_t)('0' + e_abs));
+        }
     }
     io_display_update();
 }
@@ -91,6 +93,7 @@ static void show_eng(float av, int d, bool neg, uint8_t ndig) {
 void fmt_value_ndig(float v, uint8_t ndig) {
     float av;
     int d = 0;
+    uint8_t r = 0;
     bool neg;
     if (!math_finite(v)) {
         fmt_str("E-0F");
@@ -102,13 +105,19 @@ void fmt_value_ndig(float v, uint8_t ndig) {
         neg = false;
     } else {
         av = neg ? -v : v;
-        while (av >= 10.0f) { av = av / 10.0f; d++; }
-        while (av < 1.0f) { av = av * 10.0f; d--; }
+        while (av >= 10.0f) {
+            av = av / 10.0f; d++;
+            if (r == 2) r = 0; else r++;
+        }
+        while (av < 1.0f) {
+            av = av * 10.0f; d--;
+            if (r == 0) r = 2; else r--;
+        }
     }
     if (d < -99 || d > 99) {
         fmt_str("E-0F");
         return;
     }
-    show_eng(av, d, neg, ndig);
+    show_eng(av, d, r, neg, ndig);
 }
 

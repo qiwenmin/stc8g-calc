@@ -12,7 +12,7 @@
 /* 主循环只负责：上电初始化、按键扫描、Fn/S4 长按（切页/全精度预览/关机）、
    空闲关机。其余一切按键动作都是 forth.c 字典中的词条。 */
 
-#define FW_VER 47            /* 开机右上角显示 "b47" 0.6 s；每次改固件递增，用于确认烧录版本 */
+#define FW_VER 48            /* 开机右上角显示 "b48" 0.6 s；每次改固件递增，用于确认烧录版本 */
 #define LONG_PRESS_MS 800
 #define IDLE_MS 60000            /* 空闲 60 s 关机；io_millis 为 16 位（65.5 s 回绕），
                                   无符号减法在回绕时仍正确，但阈值不能超过 65535 */
@@ -48,7 +48,7 @@ static void handle_fn(void) {
         else forth_refresh();
         return;
     }
-    page = (uint8_t)((page + 1) % 3);
+    if (++page >= 3) page = 0;
     if (page != 0) {
         show_page_banner();              /* Fn 页：横幅 F1/F2 持续显示，直到下一键执行完回 Page 0 */
         return;

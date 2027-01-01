@@ -31,9 +31,6 @@ static bool input_active;
 
 #define NO_DOT 0xFF
 
-/* 代码域以 16 位数值地址寻址：ip = 下一个 CFA 的数值地址。
-   CFA 为 0 表示词条结束；出错也直接退出解释器循环。 */
-static fcell ip;   /* 代码域地址：下一个 CFA */
 static uint8_t param;                /* forth_press 从键表取出的参数（数字/函数索引/运算码） */
 
 void wait_ms(unsigned int ms) {
@@ -156,7 +153,6 @@ void forth_init(void) {
     for (i = 0; i < 4; i++) fstack[i] = 0.0f;
     err_flag = false; saved_x = 0.0f;
     clear_input();
-    ip = 0;                 /* forth_run 的退出标记 */
     /* 上电默认种子：计时器取值混合（非真随机熵源）；恒非 0，见设计 04 §1 */
     math_random_seed((uint32_t)(unsigned int)io_millis() + 0x9E3779B9u);
 }
@@ -483,17 +479,10 @@ static __code const uint8_t key_bytes[3][20] = {
 /* ================================================================
  * 内循环 NEXT：取 CFA → 调用原语 → 取下一个。
  * ================================================================ */
-static prim_fn fetch(void) {
-    cfa_array p = (cfa_array)ip;
-    prim_fn fn = *p;
-    ip += sizeof(prim_fn);
-    return fn;
-}
-
 static void forth_run(cfa_array entry) {
-    ip = (fcell)entry;
+    cfa_array p = entry;
     for (;;) {
-        prim_fn fn = fetch();
+        prim_fn fn = *p++;
         if (fn == NULL) break;              /* NULL CFA：词条结束 */
         fn();
         if (err_flag) break;                /* 出错即停：后续原语不再执行 */

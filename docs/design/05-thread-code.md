@@ -33,7 +33,8 @@
 | `KBW(word)`（`e ≥ 0xA0`） | 无参数词条：索引 `9 + (e − 0xA0)`（9..27），`param` 恒为 0 |
 
 `forth_press` 统一为：查表 → `forth_run(colon_words[...])` → `forth_refresh()`。
-`colon_words[28]`：0..8 为带参数词条（`w_unary`/`w_sin`/`w_acos`/
+`forth_run` 在每个 CFA 后检查 `err_flag`，输入解析非有限值时 `p_commit`
+置错误并停止后续 CFA。`colon_words[28]`：0..8 为带参数词条（`w_unary`/`w_sin`/`w_acos`/
 `w_log`/`w_pow10`/`w_binop`/`w_digit`/`w_lit`/`w_powroot`），9..27 为
 单原语词条（各一条原语 + `NULL` CFA）与 `w_rndi`。
 

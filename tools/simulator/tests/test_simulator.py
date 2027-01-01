@@ -49,6 +49,43 @@ def _map_symbols():
     return symbols, int(stack_match.group(1), 16) - 1
 
 
+def _xram_symbols():
+    """从构建产物还原静态 XRAM 变量地址，避免写死链接布局。"""
+    with open(MAP_PATH, encoding="utf-8") as fh:
+        map_text = fh.read()
+    xseg = re.search(
+        r"^XSEG\s+([0-9A-Fa-f]+)\s+([0-9A-Fa-f]+).*XDATA", map_text, re.MULTILINE)
+    if xseg is None:
+        raise AssertionError("链接产物中缺少 XSEG 布局")
+    address = int(xseg.group(1), 16)
+
+    modules = re.findall(r"^\s*(\S+\.rel)\s+\[\s*\]", map_text, re.MULTILINE)
+    result = {}
+    src_dir = os.path.join(os.path.dirname(__file__), "..", "..", "..")
+    for rel in modules:
+        rel_path = os.path.join(src_dir, rel)
+        asm_path = rel_path[:-4] + ".asm"
+        if not os.path.exists(rel_path) or not os.path.exists(asm_path):
+            continue
+        with open(rel_path, encoding="utf-8") as fh:
+            rel_text = fh.read()
+        area = re.search(r"^A XSEG size ([0-9A-Fa-f]+)", rel_text, re.MULTILINE)
+        if area is None:
+            continue
+        with open(asm_path, encoding="utf-8") as fh:
+            lines = fh.readlines()
+        in_xseg = False
+        for line in lines:
+            if line.startswith("\t.area "):
+                in_xseg = line.startswith("\t.area XSEG ")
+            elif in_xseg and line.startswith("_") and line.rstrip().endswith(":"):
+                name = line.strip()[:-1]
+                result[name] = address
+            elif in_xseg and line.startswith("\t.ds "):
+                address += int(line.split()[1], 16)
+    return result
+
+
 def _hex_record(addr, data, rtype=0):
     """构造一条校验和正确的 Intel HEX 记录。"""
     body = bytes([len(data), (addr >> 8) & 0xFF, addr & 0xFF, rtype]) + bytes(data)
@@ -139,7 +176,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_boot_banner_then_zero(self):
         m = Machine(HEX_PATH)
         m.run_until_ms(300)
-        self.assertEqual(m.display_text(), "b52     ")
+        self.assertEqual(m.display_text(), "b53     ")
         m.run_until_ms(1500)
         self.assertEqual(m.display_text(), " 0.000 00")
         self.assertTrue(m.powered)
@@ -157,8 +194,33 @@ class TestMachineEndToEnd(unittest.TestCase):
         self.m.press(18, hold_ms=120, gap_ms=60)  # Enter
         self.m.run_until_ms(self.m.cpu.sim_ms + 200)
         self.assertEqual(self.m.display_text(), " 1.300 00")
-        fstack0 = struct.unpack("<f", self.m.cpu.xram[8:12])[0]
+        fstack0 = struct.unpack(
+            "<f", self.m.cpu.xram[_xram_symbols()["_fstack"]:][:4])[0]
         self.assertAlmostEqual(fstack0, 1.3, places=6)
+
+    def _stack(self):
+        start = _xram_symbols()["_fstack"]
+        return struct.unpack("<4f", self.m.cpu.xram[start:start + 16])
+
+    def test_input_overflow_preserves_stack(self):
+        for k in (4, 18):  # 7 ENTER
+            self._press(k)
+        before = self._stack()
+        for k in (12, 1, 10, 10, 10, 18):  # 1 EE 999 ENTER
+            self._press(k)
+        self.assertEqual(self.m.display_text(), "E-0F    ")
+        self.assertEqual(self._stack(), before)
+
+    def test_input_overflow_stops_composed_word(self):
+        for k in (4, 18, 4, 18):  # 7 ENTER 7 ENTER
+            self._press(k)
+        before = self._stack()
+        # RNDI 的第一个 CFA 就是 p_commit；输入溢出后必须停止后续 CFA，
+        # forth_press 的 RNDI 快照恢复也应保持原栈。
+        for k in (12, 1, 8, 8, 8, 0, 0, 13):  # 1 EE 444，Fn Fn RNDI
+            self._press(k)
+        self.assertEqual(self.m.display_text(), "E-0F    ")
+        self.assertEqual(self._stack(), before)
 
     def test_addition(self):
         for k in (12, 17, 14, 18, 13, 18, 19):  # 1.3 ENTER 2 ENTER +

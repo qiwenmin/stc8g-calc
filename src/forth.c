@@ -97,9 +97,14 @@ static void push_value(float v) { fstack[3] = fstack[2]; fstack[2] = fstack[1]; 
 /* Y ← Z，Z ← T（二元运算与 DROP/ROLL 的栈下沉共用） */
 static void shift_down(void) { fstack[1] = fstack[2]; fstack[2] = fstack[3]; }
 
+static void set_error(uint8_t code);
+
 static void p_commit(void) {
+    float v;
     if (!input_active) return;
-    push_value(parse_input());
+    v = parse_input();
+    if (!math_finite(v)) { set_error(2); return; }
+    push_value(v);
     p_clear_input();
 }
 
@@ -249,6 +254,7 @@ static void p_binop_core(uint8_t op) { /* 0 +  1 −  2 ×  3 ÷ */
         set_error(0); return;
     }
     if (input_active) p_commit();
+    if (err_flag) return;
     r = (op == 0) ? fstack[1] + fstack[0] :
         (op == 1) ? fstack[1] - fstack[0] :
         (op == 2) ? fstack[1] * fstack[0] : fstack[1] / fstack[0];
@@ -305,7 +311,11 @@ static void p_pow_root(void) { pow_root_core(param != 0); }
 static void pow_root_core(bool is_root) {
     float ox, oy;
     bool neg = false;
-    if (input_active) { ox = parse_input(); oy = fstack[0]; }
+    if (input_active) {
+        ox = parse_input();
+        if (!math_finite(ox)) { set_error(2); return; }
+        oy = fstack[0];
+    }
     else { ox = fstack[0]; oy = fstack[1]; }
     if (is_root) {
         if (ox == 0.0f) { set_error(0); return; }
@@ -319,6 +329,7 @@ static void pow_root_core(bool is_root) {
         set_error(1); return;
     }
     if (input_active) p_commit();
+    if (err_flag) return;
     saved_x = ox;                        /* 出错时 p_check 恢复 X 为 ox */
     fstack[0] = math_pow(oy, ox);
     p_check();
@@ -328,20 +339,23 @@ static void pow_root_core(bool is_root) {
 }
 
 
-static void p_int(void)  { p_commit(); fstack[0] = trunc_16(fstack[0]); }
-static void p_frac(void) { p_commit(); fstack[0] = fstack[0] - trunc_16(fstack[0]); }
-static void p_abs(void)  { p_commit(); fstack[0] = math_absf(fstack[0]); }
+static void p_int(void)  { p_commit(); if (!err_flag) fstack[0] = trunc_16(fstack[0]); }
+static void p_frac(void) { p_commit(); if (!err_flag) fstack[0] = fstack[0] - trunc_16(fstack[0]); }
+static void p_abs(void)  { p_commit(); if (!err_flag) fstack[0] = math_absf(fstack[0]); }
 
 static void p_swap(void) {
     float t; p_commit();
+    if (err_flag) return;
     t = fstack[0]; fstack[0] = fstack[1]; fstack[1] = t;
 }
 static void p_drop(void) {
     p_commit();
+    if (err_flag) return;
     fstack[0] = fstack[1]; shift_down();   /* T 保留原值（HP 约定，与二元运算一致） */
 }
 static void p_roll(void) {
     float t; p_commit();
+    if (err_flag) return;
     t = fstack[0]; fstack[0] = fstack[1]; shift_down(); fstack[3] = t;
 }
 static void p_clx(void)  { p_clear_input(); fstack[0] = 0.0f; }
@@ -358,7 +372,7 @@ static void p_drg(void) {
 
 /* RND：把 [0, 1) 的均匀随机数压入栈（X ← u，Y ← 旧 X，Z ← 旧 Y，T ← 旧 Z），
    与 Enter 的压入语义一致；输入中先 COMMIT 再压入。 */
-static void p_rnd(void) { p_commit(); push_value(math_random()); }
+static void p_rnd(void) { p_commit(); if (!err_flag) push_value(math_random()); }
 
 /* SEED：以 X 的浮点位模式（剥离符号位）设生成器种子后消耗 X
    （X ← Y、Y ← Z、Z ← T，T 不变），如把 X 当作参数传入。
@@ -368,6 +382,7 @@ static void p_rnd(void) { p_commit(); push_value(math_random()); }
 static void p_seed(void) {
     union { float f; uint32_t u; } v;
     p_commit();
+    if (err_flag) return;
     v.f = fstack[0];
     math_random_seed(v.u & 0x7FFFFFFFu);
     fstack[0] = fstack[1]; shift_down();

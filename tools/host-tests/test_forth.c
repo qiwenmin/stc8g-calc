@@ -123,19 +123,19 @@ int main(void) {
 
     /* Page 2 栈操作 */
     R(); D("1"); P0(18); D("2"); P2(1); chk("SWAP X", X(), 1, 0); chk("SWAP Y", Y(), 2, 0);
-    R(); D("1"); P0(18); D("2"); P0(18); D("3"); P0(18); D("4"); P2(2);
+    R(); D("1"); P0(18); D("2"); P0(18); D("3"); P0(18); D("4"); P2(6);
     chk("DROP keeps T", X(), 3, 0); chk("DROP keeps T Y", Y(), 2, 0);
     chk("DROP keeps T Z", Z(), 1, 0); chk("DROP keeps T T", T(), 1, 0);
-    R(); D("1"); P0(18); D("2"); P0(18); D("3"); P0(18); D("4"); P2(3);
+    R(); D("1"); P0(18); D("2"); P0(18); D("3"); P0(18); D("4"); P2(7);
     chk("ROLL X", X(), 3, 0); chk("ROLL Y", Y(), 2, 0); chk("ROLL Z", Z(), 1, 0); chk("ROLL T", T(), 4, 0);
     R(); D("5"); P0(18); D("6"); P0(18); D("3"); P2(4); chk("CLX X", X(), 0, 0); chk("CLX Y", Y(), 5, 0);
     R(); D("5"); P0(18); D("3"); P2(5); chk("CLST X", X(), 0, 0); chk("CLST Y", Y(), 0, 0);
-    R(); D("3.75"); P2(6); chk("INT 3.75", X(), 3, 0);
-    R(); D("3.75"); P2(7); chk("FRAC 3.75", X(), 0.75f, 1e-6f);
-    R(); D("5"); P0(2); P2(11); chk("ABS -5", X(), 5, 0);
-    R(); D("5"); P2(15); chk("5!", X(), 120, 0);
-    R(); D("35"); P2(15); chk_true("35! overflow err", forth_err_flag());
-    R(); D("256"); P2(15); chk_true("256! overflow err (uint8_t 回归)", forth_err_flag());
+    R(); D("3.75"); P2(2); chk("INT 3.75", X(), 3, 0);
+    R(); D("3.75"); P2(3); chk("FRAC 3.75 (S4 short press)", X(), 0.75f, 1e-6f);
+    R(); D("5"); P0(2); P2(16); chk("ABS -5", X(), 5, 0);
+    R(); D("5"); P2(17); chk("5!", X(), 120, 0);
+    R(); D("35"); P2(17); chk_true("35! overflow err", forth_err_flag());
+    R(); D("256"); P2(17); chk_true("256! overflow err (uint8_t 回归)", forth_err_flag());
 
     /* 单存储器：S9 STO / S10 MR / S11 MC */
     R(); chk("M power-on zero", forth_memory(), 0, 0);
@@ -158,6 +158,12 @@ int main(void) {
     R(); D("9"); P2(8); D("1"); P0(1); D("99"); P2(8);
     chk_true("STO overflow keeps old M", forth_err_flag());
     chk("STO overflow old M", forth_memory(), 9, 0);
+    /* 预留键只蜂鸣，不改变栈（直接调用 page 2，不依赖 main 的 Fn 状态） */
+    R(); D("7"); P0(18); D("8"); P0(18);
+    P2(11); chk("reserved S12 keeps X", X(), 8, 0); chk("reserved S12 keeps Y", Y(), 7, 0);
+    P2(15); chk("reserved S16 keeps X", X(), 8, 0); chk("reserved S16 keeps Y", Y(), 7, 0);
+    P2(18); chk("reserved S19 keeps X", X(), 8, 0); chk("reserved S19 keeps Y", Y(), 7, 0);
+    P2(19); chk("reserved S20 keeps X", X(), 8, 0); chk("reserved S20 keeps Y", Y(), 7, 0);
 
     /* ---- 组合词条精度扫掠：sin/acos/log10/10^x 全部经 Forth 词条 ---- */
     { double d; float x;
@@ -192,7 +198,7 @@ int main(void) {
       chk_true("RND spread", lo < 0.1f && hi > 0.9f);
       /* 无 RNDI：整数区间用 RND 组合，[lo,hi] = INT(lo + (hi−lo+1)·u)；
          SEED 42 后首个 u=0.0280153，6·u+1=1.168 → INT 得 1 */
-      R(); D("42"); P2(14); P2(12); D("6"); P0(11); D("1"); P0(19); P2(6); chk("RND recipe [1,6]", X(), 1, 0);
+      R(); D("42"); P2(14); P2(12); D("6"); P0(11); D("1"); P0(19); P2(2); chk("RND recipe [1,6]", X(), 1, 0);
       /* RNDI（线程码 w_rndi）：SEED 42 后 [1,6] 序列 1,3,2,1,5,4；
          栈效果同二元运算：(结果, 旧 Z, 旧 T, 旧 T)，Z/T 保留 */
       { int want[6] = { 1, 3, 2, 1, 5, 4 };
@@ -228,7 +234,7 @@ int main(void) {
     chk("RNDI input overflow Y kept", Y(), 7, 0);
     chk("RNDI input overflow Z kept", Z(), 0, 0);
     /* 直接原语后的计算也必须停止：INT 不得继续改写 X */
-    R(); D("7"); P0(18); D("1"); P0(1); D("99"); P2(6);
+    R(); D("7"); P0(18); D("1"); P0(1); D("99"); P2(2);
     chk_true("INT input overflow err", forth_err_flag());
     chk("INT input overflow X kept", X(), 7, 0);
     /* x^y/root 的预检查须把非有限输入识别为溢出，而非域错误 */

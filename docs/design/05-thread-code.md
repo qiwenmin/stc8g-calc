@@ -8,9 +8,10 @@
   Z/T 覆盖为 `lo`）；`p_3rd` 删除。
 - 前置依据：`docs/design/04-random.md`（`RNDI` 首版 C 实现 805 B）、
   `src/forth.c`（现有 colon 词条与键位编码）
+- **修订（FW_VER 56）**：Fn 页 2 重排为 S9–S11 STO/MR/MC、
+  S13–S15 RND/RNDI/SEED、S17 ABS、S18 x!；S12/S16/S19/S20 预留。
 - **修订（FW_VER 55）**：新增 `w_store`/`w_recall_mem`/`w_clear_mem`，
-  `colon_words` 由 28 项增至 31 项；Fn 页 2 的 S9–S16 分配为
-  STO/MR/MC/ABS/RND/RNDI/SEED/x!。
+  `colon_words` 由 28 项增至 31 项，供存储器与重排后的键位使用。
 
 ## 1. 动机
 
@@ -95,4 +96,4 @@ Flash 余量 969 B。行为与 FW_VER 35 除 `RNDI` 复活外不变
 - 主机测试 `test_forth.c`：原有 2376 项 + `RNDI` 序列
   （SEED 42 后 [1,6] 得 1,3,2,1,5,4，与 Python 参考一致）+ Y 保留。
 - 模拟器：`SEED 42` 后 `1 Enter 6 Fn Fn 2` 显示 ` 1.000 00`；
-  GUI Fn 页 2 第 4 行显示 `RND`/`RNDI`/`SEED`。
+  GUI Fn 页 2 第 4 行显示 `RND`/`RNDI`/`SEED`；S4 短按执行 FRAC，长按关机。

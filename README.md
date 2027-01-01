@@ -85,14 +85,15 @@ Fn 是**一次性前缀键**：按 Fn 切到 Fn 页 1，再按切到 Fn 页 2；
 
 ### Fn 页 2（栈与存储器）
 
-| Fn   | ⇄    | DROP | ROLL |
+| Fn   | X↔Y  | INT  | FRAC |
 |------|------|------|------|
-| CLX  | CLST | INT  | FRAC |
-| STO  | MR   | MC   | ABS  |
-| RND  | RNDI | SEED | x!   |
-|      |      |      |      |
+| CLX  | CLST | DROP | ROLL |
+| STO  | MR   | MC   | —    |
+| RND  | RNDI | SEED | —    |
+| ABS  | x!   | —    | —    |
 
-按键 `Fn Fn ⇄` 等。`ROLL` 在 S4（短按）。预留位按下蜂鸣。
+按键 `Fn Fn EE`（X↔Y）、`Fn Fn ±`（INT）、`Fn Fn ON/←`（FRAC，短按）；
+`ROLL` 在 `Fn Fn ÷`。S4 长按始终关机。预留位按下蜂鸣。
 `STO` 把 X 存入单个易失存储器 M（输入中先入栈）；`MR` 用 M 替换 X，
 Y/Z/T 不变并丢弃当前输入；`MC` 将 M 清零，不影响栈。M 上电清零、断电丢失。
 随机数：`Fn Fn 1`（`RND`）把 `[0, 1)` 的均匀数压入栈；`Fn Fn 2`（`RNDI`，线程码）生成
@@ -131,7 +132,7 @@ Y/Z/T 不变并丢弃当前输入；`MC` 将 M 清零，不影响栈。M 上电�
   `log10(x) = ln(x)/ln10`、`10^x = exp(x·ln10)`（`cos` 核只做一次归约，
   `reduce_cos` 折叠到 `[0, π/2]`）。经 `unary_table` 函数表调用。
 
-当前构建（FW_VER 55）：16 947 / 17 408 B Flash，461 B 余量，79 B XRAM。
+当前构建（FW_VER 56）：16 947 / 17 408 B Flash，461 B 余量，79 B XRAM。
 
 ## 构建
 

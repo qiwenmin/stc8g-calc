@@ -86,7 +86,7 @@
 <dl>
   <dt><kbd>Enter</kbd></dt><dd>分隔两个数字</dd>
   <dt><kbd>ON/←</kbd>（右上角）</dt><dd>短按退格，长按约 1 秒关机</dd>
-  <dt><kbd class="fn">Fn</kbd></dt><dd>函数前缀键。<kbd class="fn">Fn</kbd> <kbd>7</kbd> 是 sin，<kbd class="fn">Fn</kbd> <kbd class="fn">Fn</kbd> <kbd>−</kbd> 是 x!</dd>
+  <dt><kbd class="fn">Fn</kbd></dt><dd>函数前缀键。<kbd class="fn">Fn</kbd> <kbd>7</kbd> 是 sin，<kbd class="fn">Fn</kbd> <kbd class="fn">Fn</kbd> <kbd>.</kbd> 是 x!</dd>
 </dl>
 
 <!-- ===================================================== -->
@@ -135,11 +135,11 @@
 
 <h3>Fn 页 2（按 <kbd class="fn">Fn</kbd> 两次）</h3>
 <div class="grid">
-  <div class="fn">Fn</div><div>⇄</div><div>DROP</div><div>ROLL</div>
-  <div>CLX</div><div>CLST</div><div>INT</div><div>FRAC</div>
-  <div>STO</div><div>MR</div><div>MC</div><div>ABS</div>
-  <div>RND</div><div>RNDI</div><div>SEED</div><div>x!</div>
-  <div class="empty">—</div><div class="empty">—</div><div class="empty">—</div><div class="empty">—</div>
+  <div class="fn">Fn</div><div>X↔Y</div><div>INT</div><div>FRAC</div>
+  <div>CLX</div><div>CLST</div><div>DROP</div><div>ROLL</div>
+  <div>STO</div><div>MR</div><div>MC</div><div class="empty">—</div>
+  <div>RND</div><div>RNDI</div><div>SEED</div><div class="empty">—</div>
+  <div>ABS</div><div>x!</div><div class="empty">—</div><div class="empty">—</div>
 </div>
 <p><kbd>STO</kbd> 把 X 保存到存储器 M（输入中先入栈）；<kbd>MR</kbd> 用 M 替换 X，不压栈，Y/Z/T 不变；<kbd>MC</kbd> 将 M 清零。M 上电清零、断电丢失。</p>
 <p style="color:var(--muted); font-size:.9em">虚线格是预留位，按下蜂鸣，无功能。</p>
@@ -252,8 +252,8 @@
   <tr><td><kbd class="fn">Fn</kbd><kbd>0</kbd> √x</td><td>平方根</td><td><kbd class="fn">Fn</kbd><kbd>.</kbd> ln</td><td>自然对数</td></tr>
   <tr><td><kbd class="fn">Fn</kbd><kbd>1</kbd> x²</td><td>平方</td><td><kbd class="fn">Fn</kbd><kbd>⏎</kbd> log</td><td>常用对数</td></tr>
   <tr><td><kbd class="fn">Fn</kbd><kbd>2</kbd> eˣ</td><td>指数</td><td><kbd class="fn">Fn</kbd><kbd>3</kbd> 10ˣ</td><td>10 的 x 次方</td></tr>
-  <tr><td><kbd class="fn">Fn</kbd><kbd>9</kbd> 1/x</td><td>倒数</td><td><kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>−</kbd> x!</td><td>阶乘（非负整数）</td></tr>
-  <tr><td><kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>×</kbd> ABS</td><td>绝对值</td><td></td><td></td></tr>
+  <tr><td><kbd class="fn">Fn</kbd><kbd>9</kbd> 1/x</td><td>倒数</td><td><kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>.</kbd> x!</td><td>阶乘（非负整数）</td></tr>
+  <tr><td><kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>0</kbd> ABS</td><td>绝对值</td><td></td><td></td></tr>
 </table>
 
 <h3>三角函数</h3>
@@ -288,22 +288,22 @@
 <p>都在 Fn 页 2，先按两次 <kbd class="fn">Fn</kbd>。</p>
 <table>
   <tr><th>键</th><th>名称</th><th>效果</th></tr>
-  <tr><td><kbd>EE</kbd></td><td>⇄</td><td>交换 X 和 Y</td></tr>
-  <tr><td><kbd>±</kbd></td><td>DROP</td><td>丢掉 X，Y 到 X，Z 到 Y，T 到 Z，T 保留原值</td></tr>
-  <tr><td><kbd>ON/←</kbd></td><td>ROLL</td><td>栈滚动：X 到 T，Y 到 X，Z 到 Y，T 到 Z</td></tr>
+  <tr><td><kbd>EE</kbd></td><td>X↔Y</td><td>交换 X 和 Y</td></tr>
+  <tr><td><kbd>±</kbd></td><td>INT</td><td>X 取整数部分</td></tr>
+  <tr><td><kbd>ON/←</kbd></td><td>FRAC（短按）</td><td>X 取小数部分；长按关机</td></tr>
   <tr><td><kbd>7</kbd></td><td>CLX</td><td>X 清零，其他不变</td></tr>
   <tr><td><kbd>8</kbd></td><td>CLST</td><td>整个栈清零</td></tr>
-  <tr><td><kbd>9</kbd></td><td>INT</td><td>X 取整数部分</td></tr>
-  <tr><td><kbd>÷</kbd></td><td>FRAC</td><td>X 取小数部分</td></tr>
+  <tr><td><kbd>9</kbd></td><td>DROP</td><td>丢掉 X，Y 到 X，Z 到 Y，T 到 Z，T 保留原值</td></tr>
+  <tr><td><kbd>÷</kbd></td><td>ROLL</td><td>栈滚动：X 到 T，Y 到 X，Z 到 Y，T 到 Z</td></tr>
 </table>
 
 <p>INT 和 FRAC 直接替换 X，不保留原值。要同时得到整数和小数部分，先按 <kbd>Enter</kbd> 把原值复制到 Y：</p>
 <div class="example">
   <b>123.456 的整数部分和小数部分</b><br>
   <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>.</kbd><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd> <kbd>Enter</kbd> <kbd>Enter</kbd>　<span style="color:var(--muted)">X=123.456，Y=123.456</span><br>
-  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>÷</kbd>（FRAC）→ <span class="disp"> 456.0-03</span>　<span style="color:var(--muted)">X=0.456，Y=123.456</span><br>
-  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>EE</kbd>（⇄）→ <span class="disp"> 123.5 03</span><br>
-  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>9</kbd>（INT）→ <span class="disp"> 123.0 00</span>
+  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>ON/←</kbd>（FRAC）→ <span class="disp"> 456.0-03</span>　<span style="color:var(--muted)">X=0.456，Y=123.456</span><br>
+  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>EE</kbd>（X↔Y）→ <span class="disp"> 123.5 03</span><br>
+  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>±</kbd>（INT）→ <span class="disp"> 123.0 00</span>
 </div>
 
 <p>⇄ 可以修正输反的除法：</p>

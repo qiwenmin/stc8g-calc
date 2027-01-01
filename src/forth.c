@@ -493,12 +493,12 @@ static __code const uint8_t key_bytes[3][20] = {
         KB(0, 8), KB(0, 6), KB(4, 6), KB(8, 0),
         KB(0, 0), KB(0, 5), KB(3, 5), KB(8, 1)
     },
-    { /* Fn 页 2：S9–S16 为 STO/MR/MC/ABS/RND/RNDI/SEED/x! */
-        KB_NONE, KBW(18), KBW(19), KBW(20),
-        KBW(21), KBW(22), KBW(15), KBW(16),
-        KBW(28), KBW(29), KBW(30), KBW(17),
-        KBW(25), KBW(27), KBW(26), KB(0, 9),
-        KBW(24), KBW(24), KBW(24), KBW(24)
+    { /* Fn 页 2：栈操作、STO/MR/MC、随机数、ABS/x!；其余预留蜂鸣 */
+        KB_NONE, KBW(18), KBW(15), KBW(16),
+        KBW(21), KBW(22), KBW(19), KBW(20),
+        KBW(28), KBW(29), KBW(30), KBW(24),
+        KBW(25), KBW(27), KBW(26), KBW(24),
+        KBW(17), KB(0, 9), KBW(24), KBW(24)
     }
 };
 

@@ -176,7 +176,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_boot_banner_then_zero(self):
         m = Machine(HEX_PATH)
         m.run_until_ms(300)
-        self.assertEqual(m.display_text(), "b55     ")
+        self.assertEqual(m.display_text(), "b56     ")
         m.run_until_ms(1500)
         self.assertEqual(m.display_text(), " 0.000 00")
         self.assertTrue(m.powered)
@@ -254,13 +254,53 @@ class TestMachineEndToEnd(unittest.TestCase):
         self.assertEqual(after, before)
 
     def test_new_page2_key_layout(self):
-        # S9–S12：STO/MR/MC/ABS；S13–S16：RND/RNDI/SEED/x!
-        for k in (9, 2, 0, 0, 11):  # -5，ABS（key_id 11）
+        # S17/S18：ABS/x!；其余预留键仍在
+        for k in (9, 2, 0, 0, 16):  # -5，ABS（key_id 16）
             self._press(k)
         self.assertEqual(self.m.display_text(), " 5.000 00")
-        for k in (9, 0, 0, 15):  # 5!（key_id 15）
+        for k in (9, 0, 0, 17):  # 5!（key_id 17）
             self._press(k)
         self.assertEqual(self.m.display_text(), " 120.0 00")
+        before = self._stack()
+        for key in (11, 15, 18, 19):  # S12/S16/S19/S20 预留
+            self._press(0); self._press(0)
+            self._press(key)
+            # 预留键会阻塞鸣叫；等待主循环执行完并自动回到 Page 0。
+            self.m.run_until_ms(self.m.cpu.sim_ms + 3000)
+            self.assertEqual(self._stack(), before)
+            self.assertEqual(self.m.display_text(), " 120.0 00")
+
+    def test_page2_stack_key_layout(self):
+        # S2：X↔Y；S3/S4：INT/FRAC；S5–S8：CLX/CLST/DROP/ROLL
+        for k in (14, 17, 4, 9, 0, 0, 2):  # 3.75 INT
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 3.000 00")
+        self._press(0); self._press(0)
+        self.m.press(3, hold_ms=120)  # S4 短按 FRAC：120 ms < 800 ms
+        self.m.run_until_ms(self.m.cpu.sim_ms + 150)
+        self.assertEqual(self.m.display_text(), " 0.000 00")
+        for k in (14, 17, 4, 9, 0, 0):  # 3.75，再进入 Fn 页 2
+            self._press(k)
+        self.m.press(3, hold_ms=120)  # S4 短按 FRAC：120 ms < 800 ms
+        self.m.run_until_ms(self.m.cpu.sim_ms + 150)
+        self.assertEqual(self.m.display_text(), " 750.0-03")
+        for k in (0, 0, 6):  # DROP
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 0.000 00")
+        for k in (12, 18, 13, 18, 14, 18, 8, 18):  # 1 ENTER 2 ENTER 3 ENTER 4 ENTER
+            self._press(k)
+        for k in (0, 0, 7):  # ROLL
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 3.000 00")
+
+    def test_s4_long_press_still_powers_off(self):
+        # Fn Fn 后长按 S4 必须关机，不能误执行 FRAC
+        self._press(0); self._press(0)
+        self.m.key_down(3)
+        self.m.run_until_ms(self.m.cpu.sim_ms + 1000)
+        self.m.key_up(3)
+        self.m.run_until_ms(self.m.cpu.sim_ms + 600)
+        self.assertFalse(self.m.powered)
 
     def test_addition(self):
         for k in (12, 17, 14, 18, 13, 18, 19):  # 1.3 ENTER 2 ENTER +
@@ -299,9 +339,13 @@ class TestGuiLabels(unittest.TestCase):
         self.assertEqual(len(PAGE_LABELS), 3)
         for page in PAGE_LABELS:
             self.assertEqual(len(page), 20)
-        # Fn 页 2：S9–S12 STO/MR/MC/ABS，S13–S16 RND/RNDI/SEED/x!
-        self.assertEqual(PAGE_LABELS[2][8:16],
-                         ["STO", "MR", "MC", "ABS", "RND", "RNDI", "SEED", "x!"])
+        # Fn 页 2 的最终布局，S4 短按 FRAC、长按由主循环关机
+        self.assertEqual(PAGE_LABELS[2],
+                         ["Fn", "X↔Y", "INT", "FRAC",
+                          "CLX", "CLST", "DROP", "ROLL",
+                          "STO", "MR", "MC", "·",
+                          "RND", "RNDI", "SEED", "·",
+                          "ABS", "x!", "·", "·"])
 
 
 class TestMachineResetThrottling(unittest.TestCase):

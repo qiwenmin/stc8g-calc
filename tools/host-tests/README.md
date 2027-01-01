@@ -9,6 +9,8 @@
 | `test_float_math.c` | 数学库精度（对照 libm `double`）与错误码 | `src/calc_math.c` |
 | `test_forth.c` | Forth 字典行为：输入规则、Page 0/1/2 规范、错误处理、随机数（`SEED` 序列确定性、`RND` 区间、`RNDI` 线程码序列） | `src/forth.c`, `src/calc_math.c`, `src/display_fmt.c`, `mock_io.c` |
 | `test_display_fmt.c` | 显示格式化：工程计数法（ndig=4）与全精度（ndig=7）、进位溢出、指数边界、错误码 | `src/display_fmt.c`, `src/calc_math.c`, `mock_io.c` |
+| `test_io.c` | TM1638 字符到段码映射：与 FW_VER 49 的旧表逐字符比较全部 256 种输入 | `src/io.c`，硬件寄存器由 `stc15.h` 桩替代 |
+| `stc15.h` | 主机测试的 SFR/SBIT 桩，仅用于编译 `src/io.c`；目标机仍使用 `include/stc15.h` | — |
 | `mock_io.c/.h` | 显示缓冲的桩实现（`cap_buf`），外加 `io_millis`/`io_beep` 桩 | — |
 
 `test_forth.c` 通过 `forth_press(page, key_id)` 模拟按键，页/key_id 布局
@@ -23,6 +25,8 @@ gcc -O1 -Wall -I. -I../../src test_forth.c ../../src/forth.c ../../src/calc_math
     ../../src/display_fmt.c mock_io.c -lm -o /tmp/tf && timeout 30 /tmp/tf
 gcc -O1 -Wall -I. -I../../src test_display_fmt.c ../../src/display_fmt.c \
     ../../src/calc_math.c mock_io.c -lm -o /tmp/tdf && timeout 30 /tmp/tdf
+gcc -O1 -Wall -fcommon -I. -I../../src test_io.c ../../src/io.c stubs.c \
+    -o /tmp/tio && timeout 30 /tmp/tio
 ```
 
 ## 已知限制（float 格式固有，非 bug）

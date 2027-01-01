@@ -49,28 +49,21 @@ static void tm1638_write_cmd(uint8_t cmd) {
 static uint8_t brightness_and_on_off;
 __xdata static uint8_t display_buf[8];
 
-/* 段码查表：覆盖 '-'（0x2D）.. 'b'（0x62），共 54 项；表外字符显示空白。
-   索引 = ch - '-'。顺序：-  .  /  0 1 2 3 4 5 6 7 8 9  : ; < = > ? @ A b C d E F  G  H I J K L M N  O  P Q R  */
-static const uint8_t seg_table[0x63 - 0x2D] = {   /* '-'(0x2D) .. 'b'(0x62) */
-    0x40, 0x00, 0x00,                                   /* -  .  /  */
-    0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F,   /* 0-9 */
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                 /* : ; < = > ? */
-    0x00,                                               /* @ */
-    0x77, 0x7C, 0x39, 0x5E, 0x79, 0x71,                 /* A b C d E F */
-    0x7D,                                               /* G */
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,           /* H I J K L M N */
-    0x00, 0x00, 0x00,                                   /* O P Q (unused) */
-    0x50,                                               /* R */
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,     /* S T U V W X Y Z */
-    0x00,                                               /* [ */
-    0x00, 0x00, 0x00, 0x00, 0x00,                       /* \ ] ^ _ ` */
-    0x00,                                               /* a */
-    0x7C                                                /* b */
+/* ASCII '0'..'R' 的连续表；'-' 和 'b' 单独处理，其余字符显示空白。 */
+static __code const uint8_t seg_table[35] = {
+    0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, /* 0-8 */
+    0x6F,                                                       /* 9 */
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,             /* : ; < = > ? @ */
+    0x77, 0x7C, 0x39, 0x5E, 0x79, 0x71, 0x7D,               /* A b C d E F G */
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,             /* H I J K L M N */
+    0x00, 0x00, 0x00, 0x50                                    /* O P Q R */
 };
 
-static uint8_t get_segment(uint8_t ch) {
-    if (ch < '-' || ch > 'b') return 0x00;
-    return seg_table[ch - '-'];
+uint8_t get_segment(uint8_t ch) {
+    if (ch == '-') return 0x40;
+    if (ch == 'b') return 0x7C;
+    if (ch < '0' || ch > 'R') return 0x00;
+    return seg_table[ch - '0'];
 }
 
 static void update_display(void) {

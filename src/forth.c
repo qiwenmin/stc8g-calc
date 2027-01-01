@@ -41,7 +41,7 @@ void wait_ms(unsigned int ms) {
 /* ================================================================
  * 输入解析（行为与原 main.c 相同）
  * ================================================================ */
-static void clear_input(void) {
+static void p_clear_input(void) {
     mant_len = 0; mant[0] = 0;
     dot_pos = NO_DOT; in_neg = false;
     expo_len = 0; expo[0] = 0;
@@ -97,17 +97,17 @@ static void push_value(float v) { fstack[3] = fstack[2]; fstack[2] = fstack[1]; 
 /* Y ← Z，Z ← T（二元运算与 DROP/ROLL 的栈下沉共用） */
 static void shift_down(void) { fstack[1] = fstack[2]; fstack[2] = fstack[3]; }
 
-static void push_input(void) {
+static void p_commit(void) {
     if (!input_active) return;
     push_value(parse_input());
-    clear_input();
+    p_clear_input();
 }
 
 static __code const char err_names[3][5] = { "E-D0", "E-B0", "E-0F" };
 
 static void set_error(uint8_t code) {
     err_flag = true;
-    clear_input();
+    p_clear_input();
     fmt_str(err_names[code]);
     io_beep();
 }
@@ -153,7 +153,7 @@ void forth_init(void) {
     uint8_t i;
     for (i = 0; i < 4; i++) fstack[i] = 0.0f;
     err_flag = false; saved_x = 0.0f;
-    clear_input();
+    p_clear_input();
     /* 上电默认种子：计时器取值混合（非真随机熵源）；恒非 0，见设计 04 §1 */
     math_random_seed((uint32_t)(unsigned int)io_millis() + 0x9E3779B9u);
 }
@@ -222,8 +222,6 @@ static float trunc_16(float x) {
  * 原语（primitive）：解释器直接调用的最小功能单元。
  * 一元函数原语统一形状：清错误码 → fstack[0] = f(x)。
  * ================================================================ */
-static void p_commit(void) { if (input_active) push_input(); }
-static void p_clear_input(void) { clear_input(); }
 
 
 static void p_digit(void) { handle_digit((uint8_t)('0' + param)); }
@@ -233,7 +231,7 @@ static void p_ee(void) { handle_ee(); }
 static void p_del(void) { handle_del(); }
 
 static void p_enter(void) {
-    if (input_active) push_input();
+    if (input_active) p_commit();
     else push_value(fstack[0]);
 }
 
@@ -250,7 +248,7 @@ static void p_binop_core(uint8_t op) { /* 0 +  1 −  2 ×  3 ÷ */
     if (op == 3 && ((input_active && parse_input() == 0.0f) || (!input_active && fstack[0] == 0.0f))) {
         set_error(0); return;
     }
-    if (input_active) push_input();
+    if (input_active) p_commit();
     r = (op == 0) ? fstack[1] + fstack[0] :
         (op == 1) ? fstack[1] - fstack[0] :
         (op == 2) ? fstack[1] * fstack[0] : fstack[1] / fstack[0];
@@ -320,7 +318,7 @@ static void pow_root_core(bool is_root) {
     } else if (oy < 0.0f && !math_is_int(ox)) {
         set_error(1); return;
     }
-    if (input_active) push_input();
+    if (input_active) p_commit();
     saved_x = ox;                        /* 出错时 p_check 恢复 X 为 ox */
     fstack[0] = math_pow(oy, ox);
     p_check();
@@ -346,8 +344,8 @@ static void p_roll(void) {
     float t; p_commit();
     t = fstack[0]; fstack[0] = fstack[1]; shift_down(); fstack[3] = t;
 }
-static void p_clx(void)  { clear_input(); fstack[0] = 0.0f; }
-static void p_clst(void) { clear_input(); fstack[0] = fstack[1] = fstack[2] = fstack[3] = 0.0f; }
+static void p_clx(void)  { p_clear_input(); fstack[0] = 0.0f; }
+static void p_clst(void) { p_clear_input(); fstack[0] = fstack[1] = fstack[2] = fstack[3] = 0.0f; }
 
 static void p_drg(void) {
     static __code const char names[3][5] = { "DEG", "RAD", "GRAD" };

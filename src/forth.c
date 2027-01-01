@@ -61,7 +61,8 @@ static uint8_t mant_digit_count(void) {
 static int parse_exponent(void) {
     uint8_t i; int n = 0;
     /* expo[] 只会写入数字键 '0'..'9'，正向累乘即可，无需 pow10 辅助函数 */
-    for (i = 0; i < expo_len; i++) n = n * 10 + (expo[i] - '0');
+    /* 10n = 8n + 2n；移位加法省去整型乘法运行库 __mulint。 */
+    for (i = 0; i < expo_len; i++) n = (n << 3) + (n << 1) + (expo[i] - '0');
     return n;
 }
 

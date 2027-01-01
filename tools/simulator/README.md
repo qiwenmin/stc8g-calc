@@ -45,10 +45,12 @@ python3 -m unittest discover -s tools/simulator/tests -v
 
 ## 已验证行为
 
-- 上电横幅 `b54` → ` 0.000 00`
+- 上电横幅 `b55` → ` 0.000 00`
 - 数字/小数点输入、Enter 入栈、四则运算（如 1.3 + 2 = 3.300）
 - 大指数输入溢出显示 `E-0F`、保留栈；RNDI 组合词条在错误后停止
 - 指数最多接受两位，第三位及之后的数字被忽略；`1 EE 129` 等同于 `1 EE 12`
+- Fn 页 2 的 S9–S16 为 STO/MR/MC/ABS/RND/RNDI/SEED/x!
+- 单存储器 STO/MR/MC：输入提交、X 替换、清零与溢出保持旧 M
 - 随机数：`SEED 42` 后 `RND` 序列与主机测试一致，`RNDI` 首个结果 1
 - S4 短按 DEL、长按关机、断电后短按上电
 - Timer2 1 ms 中断（`wait_ms`、空闲关机计时）

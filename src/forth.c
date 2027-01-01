@@ -15,6 +15,7 @@
  * 状态：计算器四栈 X Y Z T（fstack[0..3]）、输入缓冲、解释器状态。
  * ================================================================ */
 __xdata static float fstack[4];
+__xdata static float memory;         /* 单个易失存储器 M：上电清零 */
 static float stack_bak[4];       /* RNDI 执行前快照（内部 RAM，出错恢复用，见 forth_press） */
 static bool err_flag;
 static float saved_x;                /* UNARY 序列 → CHECK 之间保存的旧 X */
@@ -152,11 +153,13 @@ void forth_clear_err(void) { err_flag = false; }
 bool forth_err_flag(void) { return err_flag; }
 bool forth_input_active(void) { return input_active; }
 float forth_stack(uint8_t i) { return fstack[i & 3]; }
+float forth_memory(void) { return memory; }
 #endif
 
 void forth_init(void) {
     uint8_t i;
     for (i = 0; i < 4; i++) fstack[i] = 0.0f;
+    memory = 0.0f;
     err_flag = false; saved_x = 0.0f;
     p_clear_input();
     /* 上电默认种子：计时器取值混合（非真随机熵源）；恒非 0，见设计 04 §1 */
@@ -390,6 +393,11 @@ static void p_seed(void) {
 
 static void p_beep(void) { io_beep(); }
 
+/* 单存储器 M：STO 先提交输入；MR 替换 X，不移动栈并丢弃当前输入 */
+static void p_store(void)  { p_commit(); if (!err_flag) memory = fstack[0]; }
+static void p_recall_mem(void) { p_clear_input(); fstack[0] = memory; }
+static void p_clear_mem(void) { memory = 0.0f; }
+
 /* RNDI 组合词条用的辅助原语：推 1（字面数） */
 static void p_one(void)  { push_value(1.0f); }
 
@@ -434,6 +442,9 @@ static __code const void (*const w_drg[])(void)         = { p_drg, NULL };
 static __code const void (*const w_beep[])(void)        = { p_beep, NULL };
 static __code const void (*const w_rnd[])(void)         = { p_rnd, NULL };
 static __code const void (*const w_seed[])(void)        = { p_seed, NULL };
+static __code const void (*const w_store[])(void)       = { p_store, NULL };
+static __code const void (*const w_recall_mem[])(void)  = { p_recall_mem, NULL };
+static __code const void (*const w_clear_mem[])(void)   = { p_clear_mem, NULL };
 /* RNDI：X ← INT(lo + (hi−lo+1)·u)，lo=Y（先推）、hi=X（后推），
    u 由 RND 压入。SWAP 后 p_save 暂存 lo，SUB/one/ADD 得宽度、
    RND/MUL 得偏移、p_recall 取回 lo、ADD 加 lo、INT 截断。
@@ -459,11 +470,12 @@ static __code const void (*const w_rndi[])(void)        = {
 #define KBW(word_idx)        ((uint8_t)(0xA0 | ((word_idx) - 9)))
 #define KB_NONE              0xFF
 
-static __code const cfa_array colon_words[28] = {
+static __code const cfa_array colon_words[31] = {
     w_unary, w_sin, w_acos, w_log, w_pow10, w_binop, w_digit, w_lit, w_powroot,
     w_dot, w_chs, w_ee, w_del, w_clear_input, w_enter,
     w_int, w_frac, w_abs, w_swap, w_drop, w_roll,
-    w_clx, w_clst, w_drg, w_beep, w_rnd, w_seed, w_rndi
+    w_clx, w_clst, w_drg, w_beep, w_rnd, w_seed, w_rndi,
+    w_store, w_recall_mem, w_clear_mem
 };
 
 static __code const uint8_t key_bytes[3][20] = {
@@ -481,11 +493,11 @@ static __code const uint8_t key_bytes[3][20] = {
         KB(0, 8), KB(0, 6), KB(4, 6), KB(8, 0),
         KB(0, 0), KB(0, 5), KB(3, 5), KB(8, 1)
     },
-    { /* Fn 页 2：S13/S14/S15 为 RND/RNDI/SEED（设计 04/05），其余预留蜂鸣 */
+    { /* Fn 页 2：S9–S16 为 STO/MR/MC/ABS/RND/RNDI/SEED/x! */
         KB_NONE, KBW(18), KBW(19), KBW(20),
         KBW(21), KBW(22), KBW(15), KBW(16),
-        KBW(17), KB(0, 9), KBW(24), KBW(24),
-        KBW(25), KBW(27), KBW(26), KBW(24),
+        KBW(28), KBW(29), KBW(30), KBW(17),
+        KBW(25), KBW(27), KBW(26), KB(0, 9),
         KBW(24), KBW(24), KBW(24), KBW(24)
     }
 };

@@ -8,6 +8,9 @@
   Z/T 覆盖为 `lo`）；`p_3rd` 删除。
 - 前置依据：`docs/design/04-random.md`（`RNDI` 首版 C 实现 805 B）、
   `src/forth.c`（现有 colon 词条与键位编码）
+- **修订（FW_VER 55）**：新增 `w_store`/`w_recall_mem`/`w_clear_mem`，
+  `colon_words` 由 28 项增至 31 项；Fn 页 2 的 S9–S16 分配为
+  STO/MR/MC/ABS/RND/RNDI/SEED/x!。
 
 ## 1. 动机
 
@@ -30,12 +33,12 @@
 | 编码 | 含义 |
 |---|---|
 | `KB(idx, param)`（`e < 0xA0`） | 带参数词条：低 4 位 `colon_words` 索引（0..8），高 4 位 `param` |
-| `KBW(word)`（`e ≥ 0xA0`） | 无参数词条：索引 `9 + (e − 0xA0)`（9..27），`param` 恒为 0 |
+| `KBW(word)`（`e ≥ 0xA0`） | 无参数词条：索引 `9 + (e − 0xA0)`（9..30），`param` 恒为 0 |
 
 `forth_press` 统一为：查表 → `forth_run(colon_words[...])` → `forth_refresh()`。
 `forth_run` 在每个 CFA 后检查 `err_flag`，输入解析非有限值时 `p_commit`
-置错误并停止后续 CFA。`colon_words[28]`：0..8 为带参数词条（`w_unary`/`w_sin`/`w_acos`/
-`w_log`/`w_pow10`/`w_binop`/`w_digit`/`w_lit`/`w_powroot`），9..27 为
+置错误并停止后续 CFA。`colon_words[31]`：0..8 为带参数词条（`w_unary`/`w_sin`/`w_acos`/
+`w_log`/`w_pow10`/`w_binop`/`w_digit`/`w_lit`/`w_powroot`），9..30 为
 单原语词条（各一条原语 + `NULL` CFA）与 `w_rndi`。
 
 ## 3. `RNDI` 作为线程码（S14，key_id 13）

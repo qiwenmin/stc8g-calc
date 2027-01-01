@@ -25,5 +25,6 @@ void forth_clear_err(void);
 bool forth_err_flag(void);
 bool forth_input_active(void);
 float forth_stack(uint8_t i);        /* 0=X 1=Y 2=Z 3=T */
+float forth_memory(void);            /* 仅主机测试：读单存储器 M */
 
 void wait_ms(unsigned int ms);       /* 供 main.c 与原语共用 */

@@ -176,7 +176,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_boot_banner_then_zero(self):
         m = Machine(HEX_PATH)
         m.run_until_ms(300)
-        self.assertEqual(m.display_text(), "b54     ")
+        self.assertEqual(m.display_text(), "b55     ")
         m.run_until_ms(1500)
         self.assertEqual(m.display_text(), " 0.000 00")
         self.assertTrue(m.powered)
@@ -231,6 +231,37 @@ class TestMachineEndToEnd(unittest.TestCase):
         self.assertEqual(self.m.display_text(), "E-0F    ")
         self.assertEqual(self._stack(), before)
 
+    def test_memory_store_recall_clear(self):
+        # 5（key_id 9）Fn Fn STO；CLX；MR；MC；MR。先清空 M 再验证完整流程
+        for k in (0, 0, 10, 9, 0, 0, 8, 0, 0, 4, 0, 0, 9, 0, 0, 10, 0, 0, 9):
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 0.000 00")
+        memory = _xram_symbols()["_memory"]
+        self.assertEqual(struct.unpack("<f", self.m.cpu.xram[memory:memory + 4])[0], 0.0)
+        for k in (9, 0, 0, 8, 0, 0, 9):
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 5.000 00")
+
+    def test_memory_input_overflow_preserves_memory(self):
+        memory = _xram_symbols()["_memory"]
+        for k in (9, 0, 0, 8):  # 5 STO
+            self._press(k)
+        before = struct.unpack("<f", self.m.cpu.xram[memory:memory + 4])[0]
+        for k in (9, 1, 5, 5, 0, 0, 8):  # 5 EE 99 STO
+            self._press(k)
+        self.assertEqual(self.m.display_text(), "E-0F    ")
+        after = struct.unpack("<f", self.m.cpu.xram[memory:memory + 4])[0]
+        self.assertEqual(after, before)
+
+    def test_new_page2_key_layout(self):
+        # S9–S12：STO/MR/MC/ABS；S13–S16：RND/RNDI/SEED/x!
+        for k in (9, 2, 0, 0, 11):  # -5，ABS（key_id 11）
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 5.000 00")
+        for k in (9, 0, 0, 15):  # 5!（key_id 15）
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 120.0 00")
+
     def test_addition(self):
         for k in (12, 17, 14, 18, 13, 18, 19):  # 1.3 ENTER 2 ENTER +
             self.m.press(k, hold_ms=120, gap_ms=60)
@@ -263,13 +294,14 @@ class TestMachineEndToEnd(unittest.TestCase):
 class TestGuiLabels(unittest.TestCase):
     """GUI 三页标签与 src/forth.c 的 key_bytes 对应（防标签漂移）。"""
 
-    def test_page2_random_keys(self):
+    def test_page2_memory_keys(self):
         from tools.simulator.gui import PAGE_LABELS
         self.assertEqual(len(PAGE_LABELS), 3)
         for page in PAGE_LABELS:
             self.assertEqual(len(page), 20)
-        # Fn 页 2：第 4 行 S13 RND / S14 RNDI / S15 SEED / S16 预留
-        self.assertEqual(PAGE_LABELS[2][12:16], ["RND", "RNDI", "SEED", "·"])
+        # Fn 页 2：S9–S12 STO/MR/MC/ABS，S13–S16 RND/RNDI/SEED/x!
+        self.assertEqual(PAGE_LABELS[2][8:16],
+                         ["STO", "MR", "MC", "ABS", "RND", "RNDI", "SEED", "x!"])
 
 
 class TestMachineResetThrottling(unittest.TestCase):

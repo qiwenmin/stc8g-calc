@@ -132,10 +132,32 @@ int main(void) {
     R(); D("5"); P0(18); D("3"); P2(5); chk("CLST X", X(), 0, 0); chk("CLST Y", Y(), 0, 0);
     R(); D("3.75"); P2(6); chk("INT 3.75", X(), 3, 0);
     R(); D("3.75"); P2(7); chk("FRAC 3.75", X(), 0.75f, 1e-6f);
-    R(); D("5"); P0(2); P2(8); chk("ABS -5", X(), 5, 0);
-    R(); D("5"); P2(9); chk("5!", X(), 120, 0);
-    R(); D("35"); P2(9); chk_true("35! overflow err", forth_err_flag());
-    R(); D("256"); P2(9); chk_true("256! overflow err (uint8_t 回归)", forth_err_flag());
+    R(); D("5"); P0(2); P2(11); chk("ABS -5", X(), 5, 0);
+    R(); D("5"); P2(15); chk("5!", X(), 120, 0);
+    R(); D("35"); P2(15); chk_true("35! overflow err", forth_err_flag());
+    R(); D("256"); P2(15); chk_true("256! overflow err (uint8_t 回归)", forth_err_flag());
+
+    /* 单存储器：S9 STO / S10 MR / S11 MC */
+    R(); chk("M power-on zero", forth_memory(), 0, 0);
+    D("5"); P2(8); chk("STO commits input", X(), 5, 0);
+    chk_true("STO clears input", !forth_input_active());
+    chk("STO stores X", forth_memory(), 5, 0); chk("STO keeps X", X(), 5, 0);
+    P2(9); chk("MR replaces X", X(), 5, 0); chk("MR keeps Y", Y(), 0, 0);
+    D("99"); P2(9); chk("MR discards input", X(), 5, 0);
+    D("7"); P2(10); chk("MC leaves stack", X(), 5, 0);
+    chk("MC clears M", forth_memory(), 0, 0); P2(9); chk("MR reads cleared M", X(), 0, 0);
+    R(); D("2"); P0(18); D("3"); P0(18); D("4"); P0(18); D("5");
+    P2(8); chk("STO input X", X(), 5, 0); chk("STO input Y", Y(), 4, 0);
+    chk("STO input Z", Z(), 3, 0); chk("STO input T", T(), 2, 0);
+    P2(9); D("8"); P2(9); chk("MR replaces X keeps Y", X(), 5, 0);
+    chk("MR replaces X keeps Z", Z(), 3, 0); chk("MR replaces X keeps T", T(), 2, 0);
+    R(); D("1"); P0(1); D("99"); P2(8);
+    chk_true("STO overflow err", forth_err_flag());
+    chk("STO overflow M unchanged", forth_memory(), 0, 0);
+    chk_true("STO overflow input cleared", !forth_input_active());
+    R(); D("9"); P2(8); D("1"); P0(1); D("99"); P2(8);
+    chk_true("STO overflow keeps old M", forth_err_flag());
+    chk("STO overflow old M", forth_memory(), 9, 0);
 
     /* ---- 组合词条精度扫掠：sin/acos/log10/10^x 全部经 Forth 词条 ---- */
     { double d; float x;

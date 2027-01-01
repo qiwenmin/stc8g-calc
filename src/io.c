@@ -77,17 +77,17 @@ static void update_display(void) {
     uint8_t i, j;
     tm1638_write_cmd(TM1638_CMD1);          /* 数据命令为粘性模式设置，只写一次 */
     for (i = 0; i < 8; i++) {
-        int val = 0;
+        uint8_t val = 0;
         for (j = 0; j < 8; j++) {
             uint8_t segs = 0;
             uint8_t d = display_buf[j];
             if (d & 0x80) segs |= 0x80;
             segs |= get_segment(d & 0x7F);
-            val |= ((segs >> i) & 1) << (8 - j - 1);
+            val |= ((segs >> i) & 1) << (7 - j);
         }
         TM1638_STB = 0;
         tm1638_write_byte(TM1638_CMD2 | (i << 1));  /* 设置地址 */
-        tm1638_write_byte((uint8_t)val);            /* 写入数据 */
+        tm1638_write_byte(val);                         /* 写入数据 */
         TM1638_STB = 1;
     }
 }

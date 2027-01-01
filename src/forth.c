@@ -31,8 +31,8 @@ static bool input_active;
 
 #define NO_DOT 0xFF
 
-/* 代码域以 16 位数值地址寻址：ip = 下一个 CFA 的数值地址，
-   0xFFFF 为“解释器已退出”哨兵。返回栈存数值地址。 */
+/* 代码域以 16 位数值地址寻址：ip = 下一个 CFA 的数值地址。
+   CFA 为 0 表示词条结束；出错也直接退出解释器循环。 */
 static fcell ip;   /* 代码域地址：下一个 CFA */
 static uint8_t param;                /* forth_press 从键表取出的参数（数字/函数索引/运算码） */
 
@@ -105,12 +105,12 @@ static void push_input(void) {
     clear_input();
 }
 
-static __code const char *err_names[3] = { "E-D0", "E-B0", "E-0F" };
+static __code const char err_names[3][5] = { "E-D0", "E-B0", "E-0F" };
 
-static void set_error(__code const char *code) {
+static void set_error(uint8_t code) {
     err_flag = true;
     clear_input();
-    fmt_str(code);
+    fmt_str(err_names[code]);
     io_beep();
 }
 
@@ -156,7 +156,7 @@ void forth_init(void) {
     for (i = 0; i < 4; i++) fstack[i] = 0.0f;
     err_flag = false; saved_x = 0.0f;
     clear_input();
-    ip = 0xFFFF;
+    ip = 0;                 /* forth_run 的退出标记 */
     /* 上电默认种子：计时器取值混合（非真随机熵源）；恒非 0，见设计 04 §1 */
     math_random_seed((uint32_t)(unsigned int)io_millis() + 0x9E3779B9u);
 }
@@ -225,8 +225,6 @@ static float trunc_16(float x) {
  * 原语（primitive）：解释器直接调用的最小功能单元。
  * 一元函数原语统一形状：清错误码 → fstack[0] = f(x)。
  * ================================================================ */
-static void p_exit(void) { ip = 0xFFFF; }  /* 词条结束：退出解释器 */
-
 static void p_commit(void) { if (input_active) push_input(); }
 static void p_clear_input(void) { clear_input(); }
 
@@ -253,13 +251,13 @@ static void p_mul(void) { p_binop_core(2); }
 static void p_binop_core(uint8_t op) { /* 0 +  1 −  2 ×  3 ÷ */
     float r;
     if (op == 3 && ((input_active && parse_input() == 0.0f) || (!input_active && fstack[0] == 0.0f))) {
-        set_error("E-D0"); return;
+        set_error(0); return;
     }
     if (input_active) push_input();
     r = (op == 0) ? fstack[1] + fstack[0] :
         (op == 1) ? fstack[1] - fstack[0] :
         (op == 2) ? fstack[1] * fstack[0] : fstack[1] / fstack[0];
-    if (!math_finite(r)) { set_error("E-0F"); return; }
+    if (!math_finite(r)) { set_error(2); return; }
     fstack[0] = r; shift_down();
 }
 
@@ -298,10 +296,10 @@ static void p_div_ln10(void) { fstack[0] /= 2.3025851f; }
 static void p_check(void) {            /* 出错/非有限：恢复旧 X 并报错误码 */
     math_err e = math_err_last();
     if (e == M_OK) {
-        if (!math_finite(fstack[0])) { fstack[0] = saved_x; set_error("E-0F"); }
+        if (!math_finite(fstack[0])) { fstack[0] = saved_x; set_error(2); }
     } else {
         fstack[0] = saved_x;
-        set_error(err_names[e - 1]);   /* M_DIV0→0 M_DOMAIN→1 M_OVERFLOW→2 */
+        set_error((uint8_t)(e - 1));   /* M_DIV0→0 M_DOMAIN→1 M_OVERFLOW→2 */
     }
 }
 
@@ -315,15 +313,15 @@ static void pow_root_core(bool is_root) {
     if (input_active) { ox = parse_input(); oy = fstack[0]; }
     else { ox = fstack[0]; oy = fstack[1]; }
     if (is_root) {
-        if (ox == 0.0f) { set_error("E-D0"); return; }
+        if (ox == 0.0f) { set_error(0); return; }
         if (oy < 0.0f) {
             if (math_is_int(ox) && (math_trunc(ox) & 1)) neg = true;
-            else { set_error("E-B0"); return; }
+            else { set_error(1); return; }
             oy = -oy;
         }
         ox = 1.0f / ox;
     } else if (oy < 0.0f && !math_is_int(ox)) {
-        set_error("E-B0"); return;
+        set_error(1); return;
     }
     if (input_active) push_input();
     saved_x = ox;                        /* 出错时 p_check 恢复 X 为 ox */
@@ -393,39 +391,39 @@ typedef __code const prim_fn *cfa_array;   /* 指向 code 空间 CFA 数组首�
 
 /* ================================================================
  * 字典：全部键位功能均为 colon 词条 = code 空间的 CFA（函数指针）
- * 数组，以 p_exit 结束；按压按键即 forth_run 执行词条。
- * 一元函数全部共用 COMMIT / SAVE / CHECK 三个原语，词条本身只有 6 个 CFA。
+ * 数组，以 NULL CFA 结束；按压按键即 forth_run 执行词条。
+ * 一元函数全部共用 COMMIT / SAVE / CHECK 三个原语，词条本身只有 5 个 CFA。
  * ================================================================ */
 /* colon 词条：参数由 forth_press 经 param 寄存器传入，原语按 param 分派。 */
-static __code const void (*const w_unary[])(void) = { p_commit, p_save, p_unary, p_check, p_exit };
+static __code const void (*const w_unary[])(void) = { p_commit, p_save, p_unary, p_check, NULL };
 /* 组合词条：param 仍为 p_unary 的核索引（sin→cos、acos→asin、log→ln、10^x→exp） */
-static __code const void (*const w_sin[])(void)   = { p_commit, p_save, p_sub_halfpi, p_unary, p_check, p_exit };
-static __code const void (*const w_acos[])(void)  = { p_commit, p_save, p_unary, p_halfpi_sub, p_check, p_exit };
-static __code const void (*const w_log[])(void)   = { p_commit, p_save, p_unary, p_div_ln10, p_check, p_exit };
-static __code const void (*const w_pow10[])(void) = { p_commit, p_save, p_mul_ln10, p_unary, p_check, p_exit };
-static __code const void (*const w_binop[])(void) = { p_binop, p_exit };
-static __code const void (*const w_digit[])(void) = { p_digit, p_exit };
-static __code const void (*const w_lit[])(void)   = { p_commit, p_lit, p_exit };
-static __code const void (*const w_powroot[])(void) = { p_pow_root, p_exit };
-/* 单原语词条：输入键与栈/状态键，各自只有一条原语 + p_exit */
-static __code const void (*const w_dot[])(void)         = { p_dot, p_exit };
-static __code const void (*const w_chs[])(void)         = { p_chs, p_exit };
-static __code const void (*const w_ee[])(void)          = { p_ee, p_exit };
-static __code const void (*const w_del[])(void)         = { p_del, p_exit };
-static __code const void (*const w_clear_input[])(void) = { p_clear_input, p_exit };
-static __code const void (*const w_enter[])(void)       = { p_enter, p_exit };
-static __code const void (*const w_int[])(void)         = { p_int, p_exit };
-static __code const void (*const w_frac[])(void)        = { p_frac, p_exit };
-static __code const void (*const w_abs[])(void)         = { p_abs, p_exit };
-static __code const void (*const w_swap[])(void)        = { p_swap, p_exit };
-static __code const void (*const w_drop[])(void)        = { p_drop, p_exit };
-static __code const void (*const w_roll[])(void)        = { p_roll, p_exit };
-static __code const void (*const w_clx[])(void)         = { p_clx, p_exit };
-static __code const void (*const w_clst[])(void)        = { p_clst, p_exit };
-static __code const void (*const w_drg[])(void)         = { p_drg, p_exit };
-static __code const void (*const w_beep[])(void)        = { p_beep, p_exit };
-static __code const void (*const w_rnd[])(void)         = { p_rnd, p_exit };
-static __code const void (*const w_seed[])(void)        = { p_seed, p_exit };
+static __code const void (*const w_sin[])(void)   = { p_commit, p_save, p_sub_halfpi, p_unary, p_check, NULL };
+static __code const void (*const w_acos[])(void)  = { p_commit, p_save, p_unary, p_halfpi_sub, p_check, NULL };
+static __code const void (*const w_log[])(void)   = { p_commit, p_save, p_unary, p_div_ln10, p_check, NULL };
+static __code const void (*const w_pow10[])(void) = { p_commit, p_save, p_mul_ln10, p_unary, p_check, NULL };
+static __code const void (*const w_binop[])(void) = { p_binop, NULL };
+static __code const void (*const w_digit[])(void) = { p_digit, NULL };
+static __code const void (*const w_lit[])(void)   = { p_commit, p_lit, NULL };
+static __code const void (*const w_powroot[])(void) = { p_pow_root, NULL };
+/* 单原语词条：输入键与栈/状态键，各自只有一条原语 + NULL CFA */
+static __code const void (*const w_dot[])(void)         = { p_dot, NULL };
+static __code const void (*const w_chs[])(void)         = { p_chs, NULL };
+static __code const void (*const w_ee[])(void)          = { p_ee, NULL };
+static __code const void (*const w_del[])(void)         = { p_del, NULL };
+static __code const void (*const w_clear_input[])(void) = { p_clear_input, NULL };
+static __code const void (*const w_enter[])(void)       = { p_enter, NULL };
+static __code const void (*const w_int[])(void)         = { p_int, NULL };
+static __code const void (*const w_frac[])(void)        = { p_frac, NULL };
+static __code const void (*const w_abs[])(void)         = { p_abs, NULL };
+static __code const void (*const w_swap[])(void)        = { p_swap, NULL };
+static __code const void (*const w_drop[])(void)        = { p_drop, NULL };
+static __code const void (*const w_roll[])(void)        = { p_roll, NULL };
+static __code const void (*const w_clx[])(void)         = { p_clx, NULL };
+static __code const void (*const w_clst[])(void)        = { p_clst, NULL };
+static __code const void (*const w_drg[])(void)         = { p_drg, NULL };
+static __code const void (*const w_beep[])(void)        = { p_beep, NULL };
+static __code const void (*const w_rnd[])(void)         = { p_rnd, NULL };
+static __code const void (*const w_seed[])(void)        = { p_seed, NULL };
 /* RNDI：X ← INT(lo + (hi−lo+1)·u)，lo=Y（先推）、hi=X（后推），
    u 由 RND 压入。SWAP 后 p_save 暂存 lo，SUB/one/ADD 得宽度、
    RND/MUL 得偏移、p_recall 取回 lo、ADD 加 lo、INT 截断。
@@ -434,7 +432,7 @@ static __code const void (*const w_seed[])(void)        = { p_seed, p_exit };
    （见设计 05 §3）。 */
 static __code const void (*const w_rndi[])(void)        = {
     p_commit, p_swap, p_save, p_sub,
-    p_one, p_add, p_rnd, p_mul, p_recall, p_add, p_int, p_exit
+    p_one, p_add, p_rnd, p_mul, p_recall, p_add, p_int, NULL
 };
 
 /* ================================================================
@@ -494,10 +492,11 @@ static prim_fn fetch(void) {
 
 static void forth_run(cfa_array entry) {
     ip = (fcell)entry;
-    while (ip != 0xFFFF) {
+    for (;;) {
         prim_fn fn = fetch();
+        if (fn == NULL) break;              /* NULL CFA：词条结束 */
         fn();
-        if (err_flag) { ip = 0xFFFF; break; }   /* 出错即停：后续原语不再执行 */
+        if (err_flag) break;                /* 出错即停：后续原语不再执行 */
     }
 }
 

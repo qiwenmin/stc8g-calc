@@ -35,14 +35,14 @@
 `forth_press` 统一为：查表 → `forth_run(colon_words[...])` → `forth_refresh()`。
 `colon_words[28]`：0..8 为带参数词条（`w_unary`/`w_sin`/`w_acos`/
 `w_log`/`w_pow10`/`w_binop`/`w_digit`/`w_lit`/`w_powroot`），9..27 为
-单原语词条（各一条原语 + `p_exit`）与 `w_rndi`。
+单原语词条（各一条原语 + `NULL` CFA）与 `w_rndi`。
 
 ## 3. `RNDI` 作为线程码（S14，key_id 13）
 
 ```c
 static __code const void (*const w_rndi[])(void) = {
     p_commit, p_swap, p_save, p_sub,
-    p_one, p_add, p_rnd, p_mul, p_recall, p_add, p_int, p_exit
+    p_one, p_add, p_rnd, p_mul, p_recall, p_add, p_int, NULL
 };
 ```
 

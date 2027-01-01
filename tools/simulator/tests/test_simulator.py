@@ -5,6 +5,7 @@
 """
 
 import os
+import re
 import struct
 import sys
 import unittest
@@ -19,6 +20,33 @@ from tools.simulator.tm1638 import TM1638
 HEX_PATH = os.path.join(
     os.path.dirname(__file__), "..", "..", "..",
     ".pio", "build", "STC8G1K17", "firmware.hex")
+MAP_PATH = os.path.join(
+    os.path.dirname(__file__), "..", "..", "..",
+    ".pio", "build", "STC8G1K17", "firmware.map")
+MEM_PATH = os.path.join(
+    os.path.dirname(__file__), "..", "..", "..",
+    ".pio", "build", "STC8G1K17", "firmware.mem")
+
+
+def _map_symbols():
+    """链接地址随代码尺寸漂移，从 map 读取，不写死本次构建地址。"""
+    with open(MAP_PATH, encoding="utf-8") as fh:
+        text = fh.read()
+    symbols = {
+        name: int(address, 16)
+        for address, name in re.findall(
+            r"^(?:C:)?\s+([0-9A-Fa-f]+)\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s+\S+)?\s*$",
+            text, re.MULTILINE)
+    }
+    stack_match = re.search(r"Stack starts at: 0x([0-9A-Fa-f]+)", text)
+    if stack_match is None:
+        with open(MEM_PATH, encoding="utf-8") as fh:
+            mem_text = fh.read()
+        stack_match = re.search(
+            r"Stack starts at: 0x([0-9A-Fa-f]+)", mem_text)
+    if stack_match is None:
+        raise AssertionError("链接产物中缺少栈布局")
+    return symbols, int(stack_match.group(1), 16) - 1
 
 
 def _hex_record(addr, data, rtype=0):
@@ -32,11 +60,15 @@ class TestHexLoader(unittest.TestCase):
         code, _entry = load_hex(HEX_PATH)
         # 64 KiB 代码映像，未编程字节填充 0xFF
         self.assertEqual(len(code), 65536)
-        # 复位向量：LJMP GSINIT（0x006B），随后 MOV SP,#0x24 再 LCALL _main
-        self.assertEqual(list(code[:3]), [0x02, 0x00, 0x6B])
-        # Timer2 中断向量 0x63：LJMP _timer2_isr（0x39FF）
-        self.assertEqual(list(code[0x63:0x66]), [0x02, 0x39, 0xFF])
-        self.assertEqual(code[0x43A9], 0xFF)
+        # 复位向量指向 GSINIT；Timer2 向量指向链接后的 ISR。
+        symbols, _stack_pointer = _map_symbols()
+        self.assertEqual(list(code[:3]), [
+            0x02, symbols["__sdcc_gsinit_startup"] >> 8,
+            symbols["__sdcc_gsinit_startup"] & 0xFF])
+        timer2 = symbols["_timer2_isr"]
+        self.assertEqual(list(code[0x63:0x66]), [
+            0x02, timer2 >> 8, timer2 & 0xFF])
+        self.assertTrue(all(byte == 0xFF for byte in code[symbols["s_XINIT"]:]))
 
     def test_checksum_error(self):
         bad = _hex_record(0, [0x01, 0x02])[:-2] + "00"  # 故意破坏校验和
@@ -64,9 +96,9 @@ class TestCpuSmoke(unittest.TestCase):
         cpu.reset()
         for _ in range(100):
             cpu.step()
-        # GSINIT 已执行：SP 被设为 0x45（见 firmware.mem 的栈布局，
-        # 随内部 RAM 数据段变化：FW_VER 44 起 stack_bak 占 16 B）
-        self.assertEqual(cpu.read_sfr(0x81), 0x45)
+        # GSINIT 已执行：SP 指向 SSEG 起始地址减一。
+        _symbols, stack_pointer = _map_symbols()
+        self.assertEqual(cpu.read_sfr(0x81), stack_pointer)
         self.assertGreater(cpu.pc, 0x6B)
 
 
@@ -107,7 +139,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_boot_banner_then_zero(self):
         m = Machine(HEX_PATH)
         m.run_until_ms(300)
-        self.assertEqual(m.display_text(), "b46     ")
+        self.assertEqual(m.display_text(), "b47     ")
         m.run_until_ms(1500)
         self.assertEqual(m.display_text(), " 0.000 00")
         self.assertTrue(m.powered)

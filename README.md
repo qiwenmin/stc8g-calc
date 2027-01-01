@@ -114,7 +114,7 @@ Fn 是**一次性前缀键**：按 Fn 切到 Fn 页 1，再按切到 Fn 页 2；
 固件由一个最小 Forth 解释器驱动（`src/forth.c`）：
 
 - **内循环 NEXT**：从 code 空间的代码域（CFA 函数指针数组）逐个取 CFA 并调用原语；
-  词条是 CFA 数组（threaded code），以 `p_exit` 结束。无名字表、无文本解释。
+  词条是 CFA 数组（threaded code），以 `NULL` CFA 结束。无名字表、无文本解释。
 - **原语**（29 个）：输入编辑、栈操作、`COMMIT/SAVE/CHECK`（一元函数统一骨架）、
   四则、`x^y`/`root`、DRG、常数等。全部按键动作共用 9 个 colon 词条
   （`w_unary`/`w_sin`/`w_acos`/`w_log`/`w_pow10`/`w_binop`/`w_digit`/`w_lit`/`w_powroot`）
@@ -127,7 +127,7 @@ Fn 是**一次性前缀键**：按 Fn 切到 Fn 页 1，再按切到 Fn 页 2；
   `log10(x) = ln(x)/ln10`、`10^x = exp(x·ln10)`（`cos` 核只做一次归约，
   `reduce_cos` 折叠到 `[0, π/2]`）。经 `unary_table` 函数表调用。
 
-当前构建（FW_VER 46）：17 071 / 17 408 B Flash，337 B 余量，77 B XRAM。
+当前构建（FW_VER 47）：17 009 / 17 408 B Flash，399 B 余量，77 B XRAM。
 
 ## 构建
 

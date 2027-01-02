@@ -284,7 +284,7 @@ int main(void) {
     P1(7); chk_true("DRG -> DEG", math_get_angle() == ANG_DEG);
 
     /* Page 2 栈操作 */
-    R(); D("1"); P0(18); D("2"); P2(1); chk("SWAP X", X(), "1"); chk("SWAP Y", Y(), "2");
+    R(); D("1"); P0(18); D("2"); P2(3); chk("SWAP X (S4 short press)", X(), "1"); chk("SWAP Y", Y(), "2");
     R(); D("1"); P0(18); D("2"); P0(18); D("3"); P0(18); D("4"); P2(6);
     chk("DROP keeps T", X(), "3"); chk("DROP keeps T Y", Y(), "2");
     chk("DROP keeps T Z", Z(), "1"); chk("DROP keeps T T", T(), "1");
@@ -292,47 +292,61 @@ int main(void) {
     chk("ROLL X", X(), "3"); chk("ROLL Y", Y(), "2"); chk("ROLL Z", Z(), "1"); chk("ROLL T", T(), "4");
     R(); D("5"); P0(18); D("6"); P0(18); D("3"); P2(4); chk("CLX X", X(), "0"); chk("CLX Y", Y(), "5");
     R(); D("5"); P0(18); D("3"); P2(5); chk("CLST X", X(), "0"); chk("CLST Y", Y(), "0");
-    R(); D("3.75"); P2(2); chk("INT 3.75", X(), "3");
-    R(); D("-3.75"); P2(2); chk("INT -3.75", X(), "-3");
-    R(); D("1e50"); D("7"); P2(2); chk("INT 1e50", X(), "1e50");
-    R(); D("0.5"); P2(2); chk("INT 0.5", X(), "0");
-    R(); D("3.75"); P2(3); chk("FRAC 3.75 (S4 short press)", X(), "0.75");
-    R(); D("-3.75"); P2(3); chk("FRAC -3.75", X(), "-0.75");
-    R(); D("1e50"); P2(3); chk("FRAC 1e50", X(), "0");
-    R(); D("-5"); P0(2); P2(16); chk("ABS -5", X(), "5");
-    R(); D("5"); P2(17); chk("5!", X(), "120");
-    R(); D("20"); P2(17); chk("20!", X(), "2.43290201e18");
-    R(); D("35"); P2(17); chk("35!", X(), "1.03331480e40");
-    R(); D("69"); P2(17); chk("69!", X(), "1.71122452e98");
-    R(); D("70"); P2(17); chk_true("70! overflow err", forth_err_flag()); chk("70! X kept", X(), "70");
-    R(); D("256"); P2(17); chk_true("256! overflow err", forth_err_flag());
-    R(); D("2.5"); P2(17); chk_true("2.5! domain err", forth_err_flag()); chk("2.5! X kept", X(), "2.5");
-    R(); D("-1"); P2(17); chk_true("-1! domain err", forth_err_flag());
+    R(); D("3.75"); P2(12); chk("INT 3.75", X(), "3");
+    R(); D("-3.75"); P2(12); chk("INT -3.75", X(), "-3");
+    R(); D("1e50"); D("7"); P2(12); chk("INT 1e50", X(), "1e50");
+    R(); D("0.5"); P2(12); chk("INT 0.5", X(), "0");
+    R(); D("3.75"); P2(13); chk("FRAC 3.75", X(), "0.75");
+    R(); D("-3.75"); P2(13); chk("FRAC -3.75", X(), "-0.75");
+    R(); D("1e50"); P2(13); chk("FRAC 1e50", X(), "0");
+    R(); D("-5"); P0(2); P2(14); chk("ABS -5", X(), "5");
+    R(); D("5"); P2(15); chk("5!", X(), "120");
+    R(); D("20"); P2(15); chk("20!", X(), "2.43290201e18");
+    R(); D("35"); P2(15); chk("35!", X(), "1.03331480e40");
+    R(); D("69"); P2(15); chk("69!", X(), "1.71122452e98");
+    R(); D("70"); P2(15); chk_true("70! overflow err", forth_err_flag()); chk("70! X kept", X(), "70");
+    R(); D("256"); P2(15); chk_true("256! overflow err", forth_err_flag());
+    R(); D("2.5"); P2(15); chk_true("2.5! domain err", forth_err_flag()); chk("2.5! X kept", X(), "2.5");
+    R(); D("-1"); P2(15); chk_true("-1! domain err", forth_err_flag());
 
-    /* 单存储器：S9 STO / S10 MR / S11 MC */
+    /* 单存储器（HP 语义）：S2 STO / S3 RCL；RCL 先提交输入再压入 M；无 MC，清 M 用 0 STO */
     R(); chk("M power-on zero", forth_memory(), "0");
-    D("5"); P2(8); chk("STO commits input", X(), "5");
+    D("5"); P2(1); chk("STO commits input", X(), "5");
     chk_true("STO clears input", !forth_input_active());
     chk("STO stores X", forth_memory(), "5"); chk("STO keeps X", X(), "5");
-    P2(9); chk("MR replaces X", X(), "5"); chk("MR keeps Y", Y(), "0");
-    D("99"); P2(9); chk("MR discards input", X(), "5");
-    D("7"); P2(10); chk("MC leaves stack", X(), "5");
-    chk("MC clears M", forth_memory(), "0"); P2(9); chk("MR reads cleared M", X(), "0");
+    P2(2); chk("RCL pushes M", X(), "5"); chk("RCL lifts old X to Y", Y(), "5");
+    R(); D("5"); P2(1); D("7"); P0(18); D("8");                     /* M = 5，栈 (8, 7, 0, 0) */
+    P2(2); chk("RCL X is M", X(), "5"); chk("RCL Y old X", Y(), "8"); chk("RCL Z old Y", Z(), "7");
+    D("99"); P2(2); chk("RCL commits typed value", X(), "5"); chk("RCL typed value in Y", Y(), "99");
+    R(); D("5"); P2(1); D("7"); P0(18);
+    D("999999999"); P0(1); D("99"); P2(2);                           /* 输入溢出：COMMIT 出错，不压 M */
+    chk_true("RCL input overflow err", forth_err_flag()); chk("RCL input overflow X kept", X(), "7");
+    chk("RCL input overflow Y kept", Y(), "5"); chk("RCL overflow M unchanged", forth_memory(), "5");
+    /* RCL RCL × = M²；RCL π × = π·M */
+    R(); D("5"); P2(1); P2(2); P2(2); P0(11); chk("RCL RCL x", X(), "25");
+    R(); D("5"); P2(1); P2(2); P1(1); P0(11); chk("RCL pi x", X(), "15.7079633");
+    /* 清 M：0 STO（压一个 0 进栈），DROP 找回原 X */
+    R(); D("3"); P0(18); D("0"); P2(1); chk("0 STO clears M", forth_memory(), "0");
+    chk("0 STO pushes 0", X(), "0"); chk("0 STO old X in Y", Y(), "3");
+    P2(6); chk("DROP restores X", X(), "3"); P2(2); chk("RCL after 0 STO", X(), "0");
+    /* 原来 MR 的"顶掉输错的数"：DROP 丢掉输入（栈未动）再 RCL */
+    R(); D("5"); P2(1); D("99"); P2(6); chk_true("DROP clears input", !forth_input_active()); chk("DROP keeps X", X(), "5");
+    P2(2); chk("DROP RCL X", X(), "5"); chk("DROP RCL Y", Y(), "5");
     R(); D("2"); P0(18); D("3"); P0(18); D("4"); P0(18); D("5");
-    P2(8); chk("STO input X", X(), "5"); chk("STO input Y", Y(), "4");
+    P2(1); chk("STO input X", X(), "5"); chk("STO input Y", Y(), "4");
     chk("STO input Z", Z(), "3"); chk("STO input T", T(), "2");
-    P2(9); D("8"); P2(9); chk("MR replaces X keeps Y", X(), "5");
-    chk("MR replaces X keeps Z", Z(), "3"); chk("MR replaces X keeps T", T(), "2");
-    R(); D("9.99999999e99"); P2(8); D("1e99"); P2(8);
+    P2(2); chk("RCL X", X(), "5"); chk("RCL Y", Y(), "5"); chk("RCL Z", Z(), "4"); chk("RCL T", T(), "3");
+    R(); D("9.99999999e99"); P2(1); D("1e99"); P2(1);
     chk_true("STO big ok", !forth_err_flag()); chk("STO big M", forth_memory(), "1e99");
-    R(); D("9"); P2(8); D("999999999"); P0(1); D("99"); P2(8);
+    R(); D("9"); P2(1); D("999999999"); P0(1); D("99"); P2(1);
     chk_true("STO overflow err", forth_err_flag());
     chk("STO overflow M unchanged", forth_memory(), "9");
     chk_true("STO overflow input cleared", !forth_input_active());
     /* 预留键只蜂鸣，不改变栈 */
     R(); D("7"); P0(18); D("8"); P0(18);
     P2(11); chk("reserved S12 keeps X", X(), "8"); chk("reserved S12 keeps Y", Y(), "7");
-    P2(15); chk("reserved S16 keeps X", X(), "8"); chk("reserved S16 keeps Y", Y(), "7");
+    P2(16); chk("reserved S17 keeps X", X(), "8"); chk("reserved S17 keeps Y", Y(), "7");
+    P2(17); chk("reserved S18 keeps X", X(), "8"); chk("reserved S18 keeps Y", Y(), "7");
     P2(18); chk("reserved S19 keeps X", X(), "8"); chk("reserved S19 keeps Y", Y(), "7");
     P2(19); chk("reserved S20 keeps X", X(), "8"); chk("reserved S20 keeps Y", Y(), "7");
 
@@ -365,51 +379,51 @@ int main(void) {
     { const char *seq[6] = { "0.373658274", "0.990209013", "0.436819748", "0.676976292", "0.544292968", "0.547592748" };
 
       int i; bcd_t lo, hi;
-      R(); D("42"); P2(14); chk("SEED consumes X", X(), "0"); chk_true("SEED no err", !forth_err_flag());
-      for (i = 0; i < 6; i++) { P2(12); chk("SEED 42 RND seq", X(), seq[i]); }
-      R(); D("42"); P0(18); P2(14); P2(12); chk("SEED via Enter RND", X(), seq[0]);
-      R(); D("43"); P2(14); P2(12); tv = X(); { bcd_t w = B(seq[0]); chk_true("SEED 43 differs", memcmp(&tv, &w, sizeof(bcd_t)) != 0); }
-      R(); D("-42"); P2(14); P2(12); tv = X(); { bcd_t w = B(seq[0]); chk_true("SEED -42 differs", memcmp(&tv, &w, sizeof(bcd_t)) != 0); }
-      R(); D("7"); P0(18); D("8"); P0(18); P2(12); chk("RND pushes (Y=old X)", Y(), "8"); chk("RND pushes (Z=old Y)", Z(), "7");
+      R(); D("42"); P2(8); chk("SEED consumes X", X(), "0"); chk_true("SEED no err", !forth_err_flag());
+      for (i = 0; i < 6; i++) { P2(9); chk("SEED 42 RND seq", X(), seq[i]); }
+      R(); D("42"); P0(18); P2(8); P2(9); chk("SEED via Enter RND", X(), seq[0]);
+      R(); D("43"); P2(8); P2(9); tv = X(); { bcd_t w = B(seq[0]); chk_true("SEED 43 differs", memcmp(&tv, &w, sizeof(bcd_t)) != 0); }
+      R(); D("-42"); P2(8); P2(9); tv = X(); { bcd_t w = B(seq[0]); chk_true("SEED -42 differs", memcmp(&tv, &w, sizeof(bcd_t)) != 0); }
+      R(); D("7"); P0(18); D("8"); P0(18); P2(9); chk("RND pushes (Y=old X)", Y(), "8"); chk("RND pushes (Z=old Y)", Z(), "7");
       R(); lo = B("1"); hi = B("0");
-      for (i = 0; i < 2000; i++) { P2(12); tv = X(); count++; if (!(L(&tv) >= 0.0 && L(&tv) < 1.0)) { printf("  FAIL RND range "); print_b(&tv); printf("\n"); fails++; break; } if (L(&tv) < L(&lo)) lo = tv; if (L(&tv) > L(&hi)) hi = tv; }
+      for (i = 0; i < 2000; i++) { P2(9); tv = X(); count++; if (!(L(&tv) >= 0.0 && L(&tv) < 1.0)) { printf("  FAIL RND range "); print_b(&tv); printf("\n"); fails++; break; } if (L(&tv) < L(&lo)) lo = tv; if (L(&tv) > L(&hi)) hi = tv; }
       chk_true("RND spread", L(&lo) < 0.01L && L(&hi) > 0.99L);
       /* RNDI（线程码 w_rndi）：SEED 42 后 [1,6] 序列；栈效果同二元运算：(结果, 旧 Z, 旧 T, 旧 T) */
       { int want[6] = { 3, 6, 3, 5, 4, 4 };
-        R(); D("42"); P2(14);
-        for (i = 0; i < 6; i++) { D("1"); P0(18); D("6"); P2(13); { char w[8]; snprintf(w, sizeof w, "%d", want[i]); chk("RNDI [1,6] seq", X(), w); } }
+        R(); D("42"); P2(8);
+        for (i = 0; i < 6; i++) { D("1"); P0(18); D("6"); P2(10); { char w[8]; snprintf(w, sizeof w, "%d", want[i]); chk("RNDI [1,6] seq", X(), w); } }
       }
-      R(); D("7"); P0(18); D("8"); P0(18); D("1"); P0(18); D("42"); P2(14);
-      D("3"); P2(13); chk("RNDI preserves Z", Y(), "8"); chk("RNDI preserves T", Z(), "7"); chk("RNDI T dup", T(), "7"); chk("RNDI result", X(), "2");   /* 闭区间 [1,3]：INT(1 + 3·u) = INT(2.121) = 2 */
+      R(); D("7"); P0(18); D("8"); P0(18); D("1"); P0(18); D("42"); P2(8);
+      D("3"); P2(10); chk("RNDI preserves Z", Y(), "8"); chk("RNDI preserves T", Z(), "7"); chk("RNDI T dup", T(), "7"); chk("RNDI result", X(), "2");   /* 闭区间 [1,3]：INT(1 + 3·u) = INT(2.121) = 2 */
       /* RNDI 中间环节溢出（hi−lo ≥ 1e100）：forth_run 出错即停、栈恢复不变 */
       R(); D("7"); P0(18); D("8"); P0(18);
       D("-5"); P0(1); D("99"); P0(18);           /* lo = -5e99 */
       D("6"); P0(1); D("99"); P0(18);            /* hi =  6e99 → hi−lo = 1.1e100 溢出 */
-      P2(13);
+      P2(10);
       chk_true("RNDI overflow err", forth_err_flag());
       chk("RNDI err X restored", X(), "6e99"); chk("RNDI err Y restored", Y(), "-5e99");
       chk("RNDI err Z restored", Z(), "8"); chk("RNDI err T restored", T(), "7");
       /* SEED 不校验：非整数、0、大数均可，同值重播确定 */
       { bcd_t a, b;
-        R(); D("2.5"); P2(14); P2(12); a = X();
-        R(); D("2.5"); P2(14); P2(12); b = X();
+        R(); D("2.5"); P2(8); P2(9); a = X();
+        R(); D("2.5"); P2(8); P2(9); b = X();
         chk("SEED 2.5 reseed", b, "0.969033661"); chk("SEED 2.5 reseed 2", a, "0.969033661");
-        R(); D("0"); P2(14); P2(12); a = X();
-        R(); D("0"); P2(14); P2(12); b = X();
+        R(); D("0"); P2(8); P2(9); a = X();
+        R(); D("0"); P2(8); P2(9); b = X();
         chk_true("SEED 0 reseed (fallback)", memcmp(&a, &b, sizeof a) == 0);
-        R(); D("1"); P0(1); D("99"); P2(14); P2(12); tv = X(); chk_true("SEED 1e99 ok", !forth_err_flag() && L(&tv) >= 0.0L && L(&tv) < 1.0L);
+        R(); D("1"); P0(1); D("99"); P2(8); P2(9); tv = X(); chk_true("SEED 1e99 ok", !forth_err_flag() && L(&tv) >= 0.0L && L(&tv) < 1.0L);
       }
     }
 
     /* 输入溢出：COMMIT 不入栈，组合词条后续 CFA 停止 */
     R(); D("7"); P0(18); D("8"); P0(18);
-    D("999999999"); P0(1); D("99"); P2(13); /* RNDI */
+    D("999999999"); P0(1); D("99"); P2(10); /* RNDI */
     chk_true("RNDI input overflow err", forth_err_flag());
     chk("RNDI input overflow X kept", X(), "8");
     chk("RNDI input overflow Y kept", Y(), "7");
     chk("RNDI input overflow Z kept", Z(), "0");
     /* 直接原语后的计算也必须停止：INT 不得继续改写 X */
-    R(); D("7"); P0(18); D("999999999"); P0(1); D("99"); P2(2);
+    R(); D("7"); P0(18); D("999999999"); P0(1); D("99"); P2(12);
     chk_true("INT input overflow err", forth_err_flag());
     chk("INT input overflow X kept", X(), "7");
     /* x^y/root 的预检查须把溢出输入识别为溢出，而非域错误 */

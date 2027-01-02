@@ -8,6 +8,11 @@
   Z/T 覆盖为 `lo`）；`p_3rd` 删除。
 - 前置依据：`docs/design/04-random.md`（`RNDI` 首版 C 实现 805 B）、
   `src/forth.c`（现有 colon 词条与键位编码）
+- **修订（FW_VER 60）**：Fn 页 2 按主题重排（设计 02 §3.3）：S2–S4 STO/RCL/⇄、
+  S9–S11 SEED/RND/RNDI、S13–S16 INT/FRAC/ABS/x!，S12 与 S17–S20 预留。
+  `w_clear_mem` 随 `MC` 取消而删除，`colon_words` 由 31 项减为 30 项
+  （索引 9..29），其余词条下标不变；`p_recall_mem` 改为先 `p_commit` 再
+  `push_value(&memory)`（HP 的 RCL 压栈语义）。
 - **修订（FW_VER 56）**：Fn 页 2 重排为 S9–S11 STO/MR/MC、
   S13–S15 RND/RNDI/SEED、S17 ABS、S18 x!；S12/S16/S19/S20 预留。
 - **修订（FW_VER 55）**：新增 `w_store`/`w_recall_mem`/`w_clear_mem`，
@@ -34,15 +39,15 @@
 | 编码 | 含义 |
 |---|---|
 | `KB(idx, param)`（`e < 0xA0`） | 带参数词条：低 4 位 `colon_words` 索引（0..8），高 4 位 `param` |
-| `KBW(word)`（`e ≥ 0xA0`） | 无参数词条：索引 `9 + (e − 0xA0)`（9..30），`param` 恒为 0 |
+| `KBW(word)`（`e ≥ 0xA0`） | 无参数词条：索引 `9 + (e − 0xA0)`（9..29，FW_VER 60 起），`param` 恒为 0 |
 
 `forth_press` 统一为：查表 → `forth_run(colon_words[...])` → `forth_refresh()`。
 `forth_run` 在每个 CFA 后检查 `err_flag`，输入解析非有限值时 `p_commit`
-置错误并停止后续 CFA。`colon_words[31]`：0..8 为带参数词条（`w_unary`/`w_sin`/`w_acos`/
-`w_log`/`w_pow10`/`w_binop`/`w_digit`/`w_lit`/`w_powroot`），9..30 为
+置错误并停止后续 CFA。`colon_words[30]`：0..8 为带参数词条（`w_unary`/`w_sin`/`w_acos`/
+`w_log`/`w_pow10`/`w_binop`/`w_digit`/`w_lit`/`w_powroot`），9..29 为
 单原语词条（各一条原语 + `NULL` CFA）与 `w_rndi`。
 
-## 3. `RNDI` 作为线程码（S14，key_id 13）
+## 3. `RNDI` 作为线程码（Fn 页 2 S11，key_id 10；FW_VER 56 时为 S14/key_id 13）
 
 ```c
 static __code const void (*const w_rndi[])(void) = {
@@ -95,5 +100,5 @@ Flash 余量 969 B。行为与 FW_VER 35 除 `RNDI` 复活外不变
 
 - 主机测试 `test_forth.c`：原有 2376 项 + `RNDI` 序列
   （SEED 42 后 [1,6] 得 1,3,2,1,5,4，与 Python 参考一致）+ Y 保留。
-- 模拟器：`SEED 42` 后 `1 Enter 6 Fn Fn 2` 显示 ` 1.000 00`；
-  GUI Fn 页 2 第 4 行显示 `RND`/`RNDI`/`SEED`；S4 短按执行 FRAC，长按关机。
+- 模拟器（FW_VER 60 现状）：`SEED 42` 后 `1 Enter 3 Fn Fn 6`（RNDI）显示 ` 2.000 00`；
+  GUI Fn 页 2 第 3 行显示 `SEED`/`RND`/`RNDI`；S4 短按执行 `X↔Y`，长按关机。

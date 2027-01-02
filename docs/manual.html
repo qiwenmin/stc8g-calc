@@ -64,6 +64,7 @@
     <li><a href="#func">函数</a></li>
     <li><a href="#stack-ops">栈操作</a></li>
     <li><a href="#random">随机数</a></li>
+    <li><a href="#memory">存储器 M</a></li>
     <li><a href="#power">电源</a></li>
     <li><a href="#errors">错误信息</a></li>
     <li><a href="#limits">精度与限制</a></li>
@@ -86,7 +87,7 @@
 <dl>
   <dt><kbd>Enter</kbd></dt><dd>分隔两个数字</dd>
   <dt><kbd>ON/←</kbd>（右上角）</dt><dd>短按退格，长按约 1 秒关机</dd>
-  <dt><kbd class="fn">Fn</kbd></dt><dd>函数前缀键。<kbd class="fn">Fn</kbd> <kbd>7</kbd> 是 sin，<kbd class="fn">Fn</kbd> <kbd class="fn">Fn</kbd> <kbd>.</kbd> 是 x!</dd>
+  <dt><kbd class="fn">Fn</kbd></dt><dd>函数前缀键。<kbd class="fn">Fn</kbd> <kbd>7</kbd> 是 sin，<kbd class="fn">Fn</kbd> <kbd class="fn">Fn</kbd> <kbd>−</kbd> 是 x!</dd>
 </dl>
 
 <!-- ===================================================== -->
@@ -135,13 +136,13 @@
 
 <h3>Fn 页 2（按 <kbd class="fn">Fn</kbd> 两次）</h3>
 <div class="grid">
-  <div class="fn">Fn</div><div>X↔Y</div><div>INT</div><div>FRAC</div>
+  <div class="fn">Fn</div><div>STO</div><div>RCL</div><div>X↔Y</div>
   <div>CLX</div><div>CLST</div><div>DROP</div><div>ROLL</div>
-  <div>STO</div><div>MR</div><div>MC</div><div class="empty">—</div>
-  <div>RND</div><div>RNDI</div><div>SEED</div><div class="empty">—</div>
-  <div>ABS</div><div>x!</div><div class="empty">—</div><div class="empty">—</div>
+  <div>SEED</div><div>RND</div><div>RNDI</div><div class="empty">—</div>
+  <div>INT</div><div>FRAC</div><div>ABS</div><div>x!</div>
+  <div class="empty">—</div><div class="empty">—</div><div class="empty">—</div><div class="empty">—</div>
 </div>
-<p><kbd>STO</kbd> 把 X 保存到存储器 M（输入中先入栈）；<kbd>MR</kbd> 用 M 替换 X，不压栈，Y/Z/T 不变；<kbd>MC</kbd> 将 M 清零。M 上电清零、断电丢失。</p>
+<p>按主题分行：存储器与交换、栈的清除与移除、随机数、取整/取小数/绝对值/阶乘。<kbd>STO</kbd> 把 X 保存到存储器 M（输入中先入栈）；<kbd>RCL</kbd> 把 M 压入栈（同 HP：X 到 Y，M 到 X；输入中先结束输入）。没有清零键，清 M 用 <kbd>0</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>EE</kbd>。M 上电清零、断电丢失。详见 §11。</p>
 <p style="color:var(--muted); font-size:.9em">虚线格是预留位，按下蜂鸣，无功能。</p>
 
 <!-- ===================================================== -->
@@ -252,8 +253,8 @@
   <tr><td><kbd class="fn">Fn</kbd><kbd>0</kbd> √x</td><td>平方根</td><td><kbd class="fn">Fn</kbd><kbd>.</kbd> ln</td><td>自然对数</td></tr>
   <tr><td><kbd class="fn">Fn</kbd><kbd>1</kbd> x²</td><td>平方</td><td><kbd class="fn">Fn</kbd><kbd>⏎</kbd> log</td><td>常用对数</td></tr>
   <tr><td><kbd class="fn">Fn</kbd><kbd>2</kbd> eˣ</td><td>指数</td><td><kbd class="fn">Fn</kbd><kbd>3</kbd> 10ˣ</td><td>10 的 x 次方</td></tr>
-  <tr><td><kbd class="fn">Fn</kbd><kbd>9</kbd> 1/x</td><td>倒数</td><td><kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>.</kbd> x!</td><td>阶乘（非负整数）</td></tr>
-  <tr><td><kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>0</kbd> ABS</td><td>绝对值</td><td></td><td></td></tr>
+  <tr><td><kbd class="fn">Fn</kbd><kbd>9</kbd> 1/x</td><td>倒数</td><td><kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>−</kbd> x!</td><td>阶乘（非负整数）</td></tr>
+  <tr><td><kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>3</kbd> ABS</td><td>绝对值</td><td></td><td></td></tr>
 </table>
 
 <h3>三角函数</h3>
@@ -288,9 +289,9 @@
 <p>都在 Fn 页 2，先按两次 <kbd class="fn">Fn</kbd>。</p>
 <table>
   <tr><th>键</th><th>名称</th><th>效果</th></tr>
-  <tr><td><kbd>EE</kbd></td><td>X↔Y</td><td>交换 X 和 Y</td></tr>
-  <tr><td><kbd>±</kbd></td><td>INT</td><td>X 取整数部分</td></tr>
-  <tr><td><kbd>ON/←</kbd></td><td>FRAC（短按）</td><td>X 取小数部分；长按关机</td></tr>
+  <tr><td><kbd>ON/←</kbd></td><td>X↔Y（短按）</td><td>交换 X 和 Y；长按关机</td></tr>
+  <tr><td><kbd>1</kbd></td><td>INT</td><td>X 取整数部分</td></tr>
+  <tr><td><kbd>2</kbd></td><td>FRAC</td><td>X 取小数部分</td></tr>
   <tr><td><kbd>7</kbd></td><td>CLX</td><td>X 清零，其他不变</td></tr>
   <tr><td><kbd>8</kbd></td><td>CLST</td><td>整个栈清零</td></tr>
   <tr><td><kbd>9</kbd></td><td>DROP</td><td>丢掉 X，Y 到 X，Z 到 Y，T 到 Z，T 保留原值</td></tr>
@@ -301,15 +302,15 @@
 <div class="example">
   <b>123.456 的整数部分和小数部分</b><br>
   <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>.</kbd><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd> <kbd>Enter</kbd> <kbd>Enter</kbd>　<span style="color:var(--muted)">X=123.456，Y=123.456</span><br>
-  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>ON/←</kbd>（FRAC）→ <span class="disp"> 456.0-03</span>　<span style="color:var(--muted)">X=0.456，Y=123.456</span><br>
-  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>EE</kbd>（X↔Y）→ <span class="disp"> 123.5 03</span><br>
-  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>±</kbd>（INT）→ <span class="disp"> 123.0 00</span>
+  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>2</kbd>（FRAC）→ <span class="disp"> 456.0-03</span>　<span style="color:var(--muted)">X=0.456，Y=123.456</span><br>
+  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>ON/←</kbd>（X↔Y，短按）→ <span class="disp"> 123.5 03</span><br>
+  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>1</kbd>（INT）→ <span class="disp"> 123.0 00</span>
 </div>
 
 <p>⇄ 可以修正输反的除法：</p>
 <div class="example">
   <b>要算 2 ÷ 8，但按成了 8 Enter 2</b><br>
-  <kbd>8</kbd> <kbd>Enter</kbd> <kbd>2</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>EE</kbd> <kbd>÷</kbd> → <span class="disp"> 250.0-03</span>
+  <kbd>8</kbd> <kbd>Enter</kbd> <kbd>2</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>ON/←</kbd>（X↔Y） <kbd>÷</kbd> → <span class="disp"> 250.0-03</span>
 </div>
 
 <!-- ===================================================== -->
@@ -318,21 +319,39 @@
 <p>都在 Fn 页 2，先按两次 <kbd class="fn">Fn</kbd>。</p>
 <table>
   <tr><th>键</th><th>名称</th><th>效果</th></tr>
-  <tr><td><kbd>1</kbd></td><td>RND</td><td>把 0 到 1 之间（不含 1）的均匀随机数压入栈（X 换成随机数，Y/Z/T 下沉）</td></tr>
-  <tr><td><kbd>2</kbd></td><td>RNDI</td><td>X 换成 Y 到 X 之间的均匀随机整数（含两端），先输入下限、再输入上限；栈效果同二元运算（Y 变为旧 Z）</td></tr>
-  <tr><td><kbd>3</kbd></td><td>SEED</td><td>以 X 设随机种子（任意数：整数、小数、正负、0 均可），然后消耗 X（X 换成 Y）。设好种子后每次都得到同一序列</td></tr>
+  <tr><td><kbd>4</kbd></td><td>SEED</td><td>以 X 设随机种子（任意数：整数、小数、正负、0 均可），然后消耗 X（X 换成 Y）。设好种子后每次都得到同一序列</td></tr>
+  <tr><td><kbd>5</kbd></td><td>RND</td><td>把 0 到 1 之间（不含 1）的均匀随机数压入栈（X 换成随机数，Y/Z/T 下沉）</td></tr>
+  <tr><td><kbd>6</kbd></td><td>RNDI</td><td>X 换成 Y 到 X 之间的均匀随机整数（含两端），先输入下限、再输入上限；栈效果同二元运算（Y 变为旧 Z）</td></tr>
 </table>
 
 <p>没有设种子时，种子由上电计时器取值决定（不是真随机），每次开机序列不同。需要可复现的序列时先用 SEED 设定，例如：</p>
 <div class="example">
   <b>种子 42 后掷两次骰子</b><br>
-  <kbd>4</kbd><kbd>2</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>3</kbd>（SEED）<br>
-  <kbd>1</kbd> <kbd>Enter</kbd> <kbd>6</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>2</kbd>（RNDI）→ <span class="disp"> 1.000 00</span><br>
-  <kbd>1</kbd> <kbd>Enter</kbd> <kbd>6</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>2</kbd> → <span class="disp"> 3.000 00</span>
+  <kbd>4</kbd><kbd>2</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>4</kbd>（SEED）<br>
+  <kbd>1</kbd> <kbd>Enter</kbd> <kbd>6</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>6</kbd>（RNDI）→ <span class="disp"> 3.000 00</span><br>
+  <kbd>1</kbd> <kbd>Enter</kbd> <kbd>6</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>6</kbd> → <span class="disp"> 6.000 00</span>
 </div>
 
 <!-- ===================================================== -->
-<h2 id="power">11. 电源</h2>
+<h2 id="memory">11. 存储器 M</h2>
+
+<p>单个易失存储器 M，与 HP RPN 计算器的 STO/RCL 语义相同，都在 Fn 页 2（先按两次 <kbd class="fn">Fn</kbd>）：</p>
+<table>
+  <tr><th>键</th><th>名称</th><th>效果</th></tr>
+  <tr><td><kbd>EE</kbd></td><td>STO</td><td>M ← X。输入中先入栈再保存；栈不动</td></tr>
+  <tr><td><kbd>±</kbd></td><td>RCL</td><td>把 M 压入栈：X 到 Y、Y 到 Z、Z 到 T，M 到 X。输入中先结束输入（已输入的数留在 X）再压入</td></tr>
+</table>
+
+<p>没有专门的清零键：清 M 就按 <kbd>0</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>EE</kbd>（会压一个 0 进栈，不要它就再按 <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>9</kbd> DROP）。M 上电清零、断电丢失。</p>
+<div class="example">
+  <b>把半径 5 存起来，分别算面积和周长</b><br>
+  <kbd>5</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>EE</kbd>（STO）<br>
+  <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>±</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>±</kbd> <kbd>×</kbd> <kbd class="fn">Fn</kbd><kbd>1</kbd> <kbd>×</kbd> → <span class="disp"> 78.54 00</span>　<span style="color:var(--muted)">RCL RCL × π ×，面积 = πr²</span><br>
+  <kbd class="fn">Fn</kbd><kbd>1</kbd> <kbd>2</kbd> <kbd>×</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>±</kbd> <kbd>×</kbd> → <span class="disp"> 31.42 00</span>　<span style="color:var(--muted)">π 2 × RCL ×，周长 = 2πr</span>
+</div>
+
+<!-- ===================================================== -->
+<h2 id="power">12. 电源</h2>
 
 <table>
   <tr><th>操作</th><th>效果</th></tr>
@@ -344,7 +363,7 @@
 <p>开机后固件会等 <kbd>ON/←</kbd> 完全松开才响应其他键，避免开机键的释放被当成一次退格。</p>
 
 <!-- ===================================================== -->
-<h2 id="errors">12. 错误信息</h2>
+<h2 id="errors">13. 错误信息</h2>
 
 <p>出错时屏幕显示错误码，蜂鸣一声，栈保持出错前的状态。按任意键恢复。</p>
 
@@ -356,7 +375,7 @@
 </table>
 
 <!-- ===================================================== -->
-<h2 id="limits">13. 精度与限制</h2>
+<h2 id="limits">14. 精度与限制</h2>
 
 <ul>
   <li>数值范围：±1 × 10⁻⁹⁹ 到 ±9.99999999 × 10⁹⁹（十进制浮点，无二进制舍入误差）</li>
@@ -364,11 +383,11 @@
   <li>输入最多 9 位有效数字；指数最多 2 位（−99 ～ 99，第三位及之后的数字被忽略）。结果超过 10⁹⁹ 时报 <code>E-0F</code> 并保留原栈；小于 10⁻⁹⁹ 的非零值下溢为 0</li>
   <li>阶乘最大 69!</li>
   <li>角度很大时（上万度）三角函数精度下降</li>
-  <li>单个易失存储器 M：STO 保存 X，MR 用 M 替换 X（不压栈），MC 清零；上电清零、断电丢失</li>
+  <li>单个易失存储器 M：STO 保存 X，RCL 把 M 压入栈；清 M 用 0 STO；上电清零、断电丢失</li>
 </ul>
 
 <!-- ===================================================== -->
-<h2 id="examples">13. 示例</h2>
+<h2 id="examples">15. 示例</h2>
 
 <h3>勾股定理：直角边 3 和 4，求斜边</h3>
 <div class="example">
@@ -391,7 +410,7 @@
 
 <h3>10 的阶乘</h3>
 <div class="example">
-  <kbd>1</kbd><kbd>0</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>5</kbd> → <span class="disp"> 3.629 06</span>
+  <kbd>1</kbd><kbd>0</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>−</kbd> → <span class="disp"> 3.629 06</span>
 </div>
 
 <h3>连乘 1 × 2 × … × 6</h3>

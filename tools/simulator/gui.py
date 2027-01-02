@@ -33,11 +33,11 @@ PAGE_LABELS = [
      "asin", "acos", "atan", "1/x",
      "x²", "exp", "10ˣ", "xʸ",
      "√", "ln", "log", "ʸ√x"],
-    ["Fn", "X↔Y", "INT", "FRAC",
+    ["Fn", "STO", "RCL", "X↔Y",
      "CLX", "CLST", "DROP", "ROLL",
-     "STO", "MR", "MC", "·",
-     "RND", "RNDI", "SEED", "·",
-     "ABS", "x!", "·", "·"],
+     "SEED", "RND", "RNDI", "·",
+     "INT", "FRAC", "ABS", "x!",
+     "·", "·", "·", "·"],
 ]
 
 # 七段位：bit0=a bit1=b bit2=c bit3=d bit4=e bit5=f bit6=g bit7=小数点

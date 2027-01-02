@@ -423,10 +423,10 @@ static void p_seed(void) {
 
 static void p_beep(void) { io_beep(); }
 
-/* 单存储器 M：STO 先提交输入；MR 替换 X，不移动栈并丢弃当前输入 */
+/* 单存储器 M（HP 语义）：STO 先提交输入再保存 X，栈不动；RCL 先提交输入
+   （已输入的数留在 X），再把 M 压入 X（X→Y→Z→T）。没有 MC：清 M 用 0 STO。 */
 static void p_store(void)  { p_commit(); if (!err_flag) bcp(&memory, &fstack[0]); }
-static void p_recall_mem(void) { p_clear_input(); bcp(&fstack[0], &memory); }
-static void p_clear_mem(void) { bcd_zero(&memory); }
+static void p_recall_mem(void) { p_commit(); if (!err_flag) push_value(&memory); }
 
 /* RNDI 组合词条用的辅助原语：推 1（字面数） */
 static void p_one(void)  { bcd_one(&tmp); push_value(&tmp); }
@@ -475,7 +475,6 @@ static __code const void (*const w_rnd[])(void)         = { p_rnd, NULL };
 static __code const void (*const w_seed[])(void)        = { p_seed, NULL };
 static __code const void (*const w_store[])(void)       = { p_store, NULL };
 static __code const void (*const w_recall_mem[])(void)  = { p_recall_mem, NULL };
-static __code const void (*const w_clear_mem[])(void)   = { p_clear_mem, NULL };
 /* RNDI：X ← INT(lo + (hi−lo+1)·u)，lo=Y（先推）、hi=X（后推），
    u 由 RND 压入。SWAP 后 p_save 暂存 lo，SUB/one/ADD 得宽度、
    RND/MUL 得偏移、p_recall 取回 lo、ADD 加 lo、INT 截断。
@@ -501,12 +500,12 @@ static __code const void (*const w_rndi[])(void)        = {
 #define KBW(word_idx)        ((uint8_t)(0xA0 | ((word_idx) - 9)))
 #define KB_NONE              0xFF
 
-static __code const cfa_array colon_words[31] = {
+static __code const cfa_array colon_words[30] = {
     w_unary, w_sin, w_acos, w_log, w_pow10, w_binop, w_digit, w_lit, w_powroot,
     w_dot, w_chs, w_ee, w_del, w_clear_input, w_enter,
     w_int, w_frac, w_abs, w_swap, w_drop, w_roll,
     w_clx, w_clst, w_drg, w_beep, w_rnd, w_seed, w_rndi,
-    w_store, w_recall_mem, w_clear_mem
+    w_store, w_recall_mem
 };
 
 static __code const uint8_t key_bytes[3][20] = {
@@ -524,12 +523,13 @@ static __code const uint8_t key_bytes[3][20] = {
         KB(0, 8), KB(0, 6), KB(4, 6), KB(8, 0),
         KB(0, 0), KB(0, 5), KB(3, 5), KB(8, 1)
     },
-    { /* Fn 页 2：栈操作、STO/MR/MC、随机数、ABS/x!；其余预留蜂鸣 */
-        KB_NONE, KBW(18), KBW(15), KBW(16),
+    { /* Fn 页 2：STO/RCL/X↔Y / CLX/CLST/DROP/ROLL / SEED/RND/RNDI/预留 /
+         INT/FRAC/ABS/x! / 预留 ×4（蜂鸣）。按主题分行（设计 02 §3.3） */
+        KB_NONE, KBW(28), KBW(29), KBW(18),
         KBW(21), KBW(22), KBW(19), KBW(20),
-        KBW(28), KBW(29), KBW(30), KBW(24),
-        KBW(25), KBW(27), KBW(26), KBW(24),
-        KBW(17), KB(0, 9), KBW(24), KBW(24)
+        KBW(26), KBW(25), KBW(27), KBW(24),
+        KBW(15), KBW(16), KBW(17), KB(0, 9),
+        KBW(24), KBW(24), KBW(24), KBW(24)
     }
 };
 

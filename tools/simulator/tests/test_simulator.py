@@ -190,7 +190,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_boot_banner_then_zero(self):
         m = Machine(HEX_PATH)
         m.run_until_ms(300)
-        self.assertEqual(m.display_text(), "b59     ")
+        self.assertEqual(m.display_text(), "b60     ")
         m.run_until_ms(1500)
         self.assertEqual(m.display_text(), " 0.000 00")
         self.assertTrue(m.powered)
@@ -265,30 +265,54 @@ class TestMachineEndToEnd(unittest.TestCase):
         # RNDI 的第一个 CFA 就是 p_commit；输入溢出后必须停止后续 CFA，
         # forth_press 的 RNDI 快照恢复也应保持原栈。
         # 999999999 EE 99，Fn Fn RNDI：输入溢出后必须停止后续 CFA
-        for k in (6, 6, 6, 6, 6, 6, 6, 6, 6, 1, 6, 6, 0, 0, 13):
+        for k in (6, 6, 6, 6, 6, 6, 6, 6, 6, 1, 6, 6, 0, 0, 10):
             self._press(k)
         self.assertEqual(self.m.display_text(), "E-0F    ")
         self.assertEqual(self._stack(), before)
 
-    def test_memory_store_recall_clear(self):
-        # 5（key_id 9）Fn Fn STO；CLX；MR；MC；MR。先清空 M 再验证完整流程
-        for k in (0, 0, 10, 9, 0, 0, 8, 0, 0, 4, 0, 0, 9, 0, 0, 10, 0, 0, 9):
+    def test_memory_store_recall(self):
+        # STO/RCL 为 HP 语义（S2/S3）：RCL 先提交输入再把 M 压入 X；没有 MC，清 M 用 0 STO
+        for k in (9, 0, 0, 1):          # 5 Fn Fn STO
             self._press(k)
-        self.assertEqual(self.m.display_text(), " 0.000 00")
-        self.assertEqual(self._memory(), 0.0)
-        for k in (9, 0, 0, 8, 0, 0, 9):
+        self.assertEqual(self._memory(), 5.0)
+        self.assertEqual(self._stack()[:2], (5.0, 0.0))   # STO 不动栈
+        for k in (4, 18):               # 7 ENTER
+            self._press(k)
+        self.assertEqual(self._stack()[:2], (7.0, 5.0))
+        for k in (0, 0, 2):             # Fn Fn RCL → M 压入 X，7 上移到 Y
             self._press(k)
         self.assertEqual(self.m.display_text(), " 5.000 00")
+        self.assertEqual(self._stack()[:3], (5.0, 7.0, 5.0))
+        for k in (0, 0, 2):             # 再 RCL
+            self._press(k)
+        self._press(11)                  # ×（主页面）：5 × 5 = 25
+        self.assertEqual(self.m.display_text(), " 25.00 00")
+        for k in (16, 0, 0, 1):         # 0 Fn Fn STO：M 清零，栈里压入一个 0
+            self._press(k)
+        self.assertEqual(self._memory(), 0.0)
+        self.assertEqual(self._stack()[0], 0.0)
+        for k in (0, 0, 6, 0, 0, 2):    # DROP 找回 25，再 RCL 读到清零后的 M
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 0.000 00")
+        self.assertEqual(self._stack()[:2], (0.0, 25.0))
 
     def test_memory_input_overflow_preserves_memory(self):
-        for k in (9, 0, 0, 8):  # 5 STO
+        for k in (9, 0, 0, 1):  # 5 STO
             self._press(k)
         before = self._memory()
-        # 999999999 EE 99 STO：输入溢出，M 不变
-        for k in (6, 6, 6, 6, 6, 6, 6, 6, 6, 1, 6, 6, 0, 0, 8):
+        # 999999999 EE 99 STO：输入溢出，M 不变、栈不变
+        before_stack = self._stack()
+        for k in (6, 6, 6, 6, 6, 6, 6, 6, 6, 1, 6, 6, 0, 0, 1):
             self._press(k)
         self.assertEqual(self.m.display_text(), "E-0F    ")
         self.assertEqual(self._memory(), before)
+        self.assertEqual(self._stack(), before_stack)
+        # 999999999 EE 99 Fn Fn RCL：COMMIT 出错，不压 M
+        for k in (6, 6, 6, 6, 6, 6, 6, 6, 6, 1, 6, 6, 0, 0, 2):
+            self._press(k)
+        self.assertEqual(self.m.display_text(), "E-0F    ")
+        self.assertEqual(self._memory(), before)
+        self.assertEqual(self._stack(), before_stack)
 
     def test_nine_digit_input_and_arithmetic(self):
         # 123456789 ENTER 1 + → 123456790（9 位精确）
@@ -314,39 +338,46 @@ class TestMachineEndToEnd(unittest.TestCase):
         self.assertEqual(self.m.display_text(), " 1.400 00")
 
     def test_new_page2_key_layout(self):
-        # S17/S18：ABS/x!；其余预留键仍在
-        for k in (9, 2, 0, 0, 16):  # -5，ABS（key_id 16）
+        # 第 4 行 S13–S16：INT/FRAC/ABS/x!；S12 与第 5 行预留
+        for k in (9, 2, 0, 0, 14):  # -5，ABS（key_id 14 = S15）
             self._press(k)
         self.assertEqual(self.m.display_text(), " 5.000 00")
-        for k in (9, 0, 0, 17):  # 5!（key_id 17）
+        for k in (9, 0, 0, 15):  # 5!（key_id 15 = S16）
             self._press(k)
         self.assertEqual(self.m.display_text(), " 120.0 00")
+        for k in (14, 17, 4, 9, 0, 0, 12):  # 3.75 Fn Fn INT（S13）
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 3.000 00")
+        for k in (14, 17, 4, 9, 0, 0, 13):  # 3.75 Fn Fn FRAC（S14）
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 750.0-03")
         before = self._stack()
-        for key in (11, 15, 18, 19):  # S12/S16/S19/S20 预留
+        for key in (11, 16, 17, 18, 19):  # S12/S17–S20 预留
             self._press(0); self._press(0)
             self._press(key)
             # 预留键会阻塞鸣叫；等待主循环执行完并自动回到 Page 0。
             self.m.run_until_ms(self.m.cpu.sim_ms + 3000)
             self.assertEqual(self._stack(), before)
-            self.assertEqual(self.m.display_text(), " 120.0 00")
+            self.assertEqual(self.m.display_text(), " 750.0-03")
 
     def test_page2_stack_key_layout(self):
-        # S2：X↔Y；S3/S4：INT/FRAC；S5–S8：CLX/CLST/DROP/ROLL
-        for k in (14, 17, 4, 9, 0, 0, 2):  # 3.75 INT
+        # 第 1 行 S2/S3/S4：STO/RCL/X↔Y（STO/RCL 见 test_memory_store_recall）；
+        # 第 2 行 S5–S8：CLX/CLST/DROP/ROLL
+        for k in (12, 18, 13):  # 1 ENTER 2
             self._press(k)
-        self.assertEqual(self.m.display_text(), " 3.000 00")
         self._press(0); self._press(0)
-        self.m.press(3, hold_ms=120)  # S4 短按 FRAC：120 ms < 800 ms
+        self.m.press(3, hold_ms=120)  # S4 短按 X↔Y：120 ms < 800 ms
         self.m.run_until_ms(self.m.cpu.sim_ms + 150)
-        self.assertEqual(self.m.display_text(), " 0.000 00")
-        for k in (14, 17, 4, 9, 0, 0):  # 3.75，再进入 Fn 页 2
+        self.assertEqual(self.m.display_text(), " 1.000 00")
+        self.assertEqual(self._stack()[:2], (1.0, 2.0))
+        for k in (12, 18, 13):  # 1 ENTER 2（X↔Y 之后栈顶是 2）
             self._press(k)
-        self.m.press(3, hold_ms=120)  # S4 短按 FRAC：120 ms < 800 ms
-        self.m.run_until_ms(self.m.cpu.sim_ms + 150)
-        self.assertEqual(self.m.display_text(), " 750.0-03")
-        for k in (0, 0, 6):  # DROP
+        for k in (0, 0, 3):  # X↔Y（与 S4 同一键的常规注入路径）
             self._press(k)
-        self.assertEqual(self.m.display_text(), " 0.000 00")
+        self.assertEqual(self.m.display_text(), " 1.000 00")
+        for k in (0, 0, 6):  # DROP：X ← 上面的 2
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 2.000 00")
         for k in (12, 18, 13, 18, 14, 18, 8, 18):  # 1 ENTER 2 ENTER 3 ENTER 4 ENTER
             self._press(k)
         for k in (0, 0, 7):  # ROLL
@@ -361,7 +392,7 @@ class TestMachineEndToEnd(unittest.TestCase):
 
     def test_fn_page_is_one_shot_for_every_key(self):
         # Fn 页是一次性的：任何键执行完都回 Page 0，S4（页 1 的 C、页 2 的
-        # FRAC/ROLL）也不例外。GUI 曾把键 3 排除在“回 Page 0”之外，Fn 页按
+        # X↔Y）也不例外。GUI 曾把键 3 排除在“回 Page 0”之外，Fn 页按
         # C/FRAC 后键帽停留在 Fn 页而固件已回 Page 0（再按 sin 实际输入 7）。
         self.assertEqual(self._page(), 0)
         self._press(0)                                   # Fn → 页 1，横幅 F1
@@ -377,7 +408,7 @@ class TestMachineEndToEnd(unittest.TestCase):
         self._press(0); self._press(0)                   # Fn Fn → 页 2，横幅 F2
         self.assertEqual(self.m.display_text(), "F2      ")
         self.assertEqual(self._page(), 2)
-        self.m.press(3, hold_ms=120)                     # S4 短按 = FRAC
+        self.m.press(3, hold_ms=120)                     # S4 短按 = X↔Y
         self.m.run_until_ms(self.m.cpu.sim_ms + 300)
         self.assertEqual(self._page(), 0)
         self._press(0); self._press(0); self._press(7)   # ROLL
@@ -386,7 +417,7 @@ class TestMachineEndToEnd(unittest.TestCase):
         self.assertEqual(self._page(), 0)
 
     def test_s4_long_press_still_powers_off(self):
-        # Fn Fn 后长按 S4 必须关机，不能误执行 FRAC
+        # Fn Fn 后长按 S4 必须关机，不能误执行 X↔Y
         self._press(0); self._press(0)
         self.m.key_down(3)
         self.m.run_until_ms(self.m.cpu.sim_ms + 1000)
@@ -407,22 +438,22 @@ class TestMachineEndToEnd(unittest.TestCase):
         self.m.run_until_ms(self.m.cpu.sim_ms + 600)
 
     def test_random_seed42_sequence(self):
-        # 42 Fn Fn 3（SEED）→ Fn Fn 1（RND）×5：与主机测试/参考实现同序列
-        for k in (8, 13, 0, 0, 14):
+        # 42 Fn Fn SEED（S9 = key 8）→ Fn Fn RND（S10 = key 9）×5：与主机测试/参考实现同序列
+        for k in (8, 13, 0, 0, 8):
             self._press(k)
         self.assertEqual(self.m.display_text(), " 0.000 00")  # SEED 消耗 X，X ← 旧 Y
         # 新生成器（设计 06 §7.9）：序列由 tools/host-tests/rnd_model.py 给出（9 位）
         for expect in (" 373.7-03", " 990.2-03", " 436.8-03",
                        " 677.0-03", " 544.3-03"):
-            self._press(0); self._press(0); self._press(12)
+            self._press(0); self._press(0); self._press(9)
             self.assertEqual(self.m.display_text(), expect)
 
     def test_random_int_range(self):
-        # SEED 42 后 1 ENTER 3（key 14 = '3'）Fn Fn 2（RNDI 线程码）：
+        # SEED 42 后 1 ENTER 3（key 14 = '3'）Fn Fn RNDI（S11 = key 10，线程码）：
         # 闭区间 [1,3]：u = 0.3737 → INT(1 + 3·u) = INT(2.121) = 2
-        for k in (8, 13, 0, 0, 14):
+        for k in (8, 13, 0, 0, 8):
             self._press(k)
-        for k in (12, 18, 14, 0, 0, 13):
+        for k in (12, 18, 14, 0, 0, 10):
             self._press(k)
         self.assertEqual(self.m.display_text(), " 2.000 00")
 
@@ -435,13 +466,13 @@ class TestGuiLabels(unittest.TestCase):
         self.assertEqual(len(PAGE_LABELS), 3)
         for page in PAGE_LABELS:
             self.assertEqual(len(page), 20)
-        # Fn 页 2 的最终布局，S4 短按 FRAC、长按由主循环关机
+        # Fn 页 2 的布局（设计 02 §3.3）：S4 短按 X↔Y、长按由主循环关机
         self.assertEqual(PAGE_LABELS[2],
-                         ["Fn", "X↔Y", "INT", "FRAC",
+                         ["Fn", "STO", "RCL", "X↔Y",
                           "CLX", "CLST", "DROP", "ROLL",
-                          "STO", "MR", "MC", "·",
-                          "RND", "RNDI", "SEED", "·",
-                          "ABS", "x!", "·", "·"])
+                          "SEED", "RND", "RNDI", "·",
+                          "INT", "FRAC", "ABS", "x!",
+                          "·", "·", "·", "·"])
 
 
 class TestMachineResetThrottling(unittest.TestCase):

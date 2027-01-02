@@ -11,7 +11,7 @@
 | [03-code-reuse-evaluation.md](03-code-reuse-evaluation.md) | 原固件代码复用评估 | 已完成 |
 | [04-random.md](04-random.md) | 随机数：`RND`/`RNDI`/`SEED`（xorshift32、种子与区间决策） | 已实现（FW_VER 43） |
 | [05-thread-code.md](05-thread-code.md) | 键位功能全部走 colon 线程码：编码分段、组合词条与 `RNDI` 线程码 | 已实现（FW_VER 43） |
-| [06-bcd-math-refactor.md](06-bcd-math-refactor.md) | BCD 浮点重构：十进制浮点（`bcd_t`/`wbcd_t`；设计稿 12 位，FW_VER 58 起公开 9 位、13 位工作精度）、全部数学核重写、分段角度规约、随机数新格式、Flash 预算 | 已实现（FW_VER 58，分支 `feat/bcd-math-refactor`）；12 位版实现差异见 §15，9 位调整见 §16 |
+| [06-bcd-math-refactor.md](06-bcd-math-refactor.md) | BCD 浮点重构：十进制浮点（`bcd_t`/`wbcd_t`；设计稿 12 位，FW_VER 58 起公开 9 位、13 位工作精度）、全部数学核重写、分段角度规约、随机数新格式、Flash 预算 | 已实现并实机验证通过（FW_VER 58，分支 `feat/bcd-math-refactor`）；12 位版实现差异见 §15，9 位调整见 §16，硬件验证见 §16.5 |
 | （待写） | RPN 栈与主循环（栈语义、Fn 页、错误处理、电源管理） | 未开始 |
 | （待写） | 构建与验证（工具链选项、测试向量、Flash/RAM 预算复核） | 未开始 |
 

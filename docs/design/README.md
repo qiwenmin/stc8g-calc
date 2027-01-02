@@ -7,7 +7,7 @@
 | 文档 | 主题 | 状态 |
 |---|---|---|
 | [01-numerics.md](01-numerics.md) | 数值表示与运算（7 位有效数字：SDCC `float` + 手写超越函数、输入/显示、基本运算、精度与 Flash 预算） | 已实现（FW_VER 43）；**数值部分已被 06 取代**（FW_VER 57，58 起为 9 位），其余仍有效 |
-| [02-operations-and-keyboard.md](02-operations-and-keyboard.md) | 支持的操作集与键盘布局（主页面 + 2 个 Fn 页、右列仅属主页面、S4 三用、输入与电源规则；§3.3 Fn 页 2 按主题分行，STO/RCL 为 HP 语义） | 已实现；FW_VER 60 的页 2 新排列待实机确认 |
+| [02-operations-and-keyboard.md](02-operations-and-keyboard.md) | 支持的操作集与键盘布局（主页面 + 2 个 Fn 页、右列仅属主页面、S4 三用、输入与电源规则；§3.3 Fn 页 2 按主题分行，STO/RCL 为 HP 语义） | 已实现并实机验证（FW_VER 60 的页 2 新排列，2027-01） |
 | [03-code-reuse-evaluation.md](03-code-reuse-evaluation.md) | 原固件代码复用评估 | 已完成 |
 | [04-random.md](04-random.md) | 随机数：`RND`/`RNDI`/`SEED`（xorshift32、种子与区间决策） | 已实现（FW_VER 43） |
 | [05-thread-code.md](05-thread-code.md) | 键位功能全部走 colon 线程码：编码分段、组合词条与 `RNDI` 线程码 | 已实现（FW_VER 43；FW_VER 60 `colon_words` 30 项） |

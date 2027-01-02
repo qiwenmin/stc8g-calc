@@ -31,8 +31,8 @@ PAGE_LABELS = [
     ["Fn", "π", "e", "C",
      "sin", "cos", "tan", "DRG",
      "asin", "acos", "atan", "1/x",
-     "x²", "exp", "10ˣ", "xʸ",
-     "√", "ln", "log", "ʸ√x"],
+     "x²", "exp", "10ˣ", "yˣ",      # yˣ：Y 的 X 次方；ˣ√y：X 次根号 Y（字母 = 栈寄存器，HP 写法）
+     "√", "ln", "log", "ˣ√y"],
     ["Fn", "STO", "RCL", "X↔Y",
      "CLX", "CLST", "DROP", "ROLL",
      "SEED", "RND", "RNDI", "·",

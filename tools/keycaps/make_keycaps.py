@@ -47,12 +47,12 @@ KEYS = [
     ("1",   1.00, "x^2",     "INT"),
     ("2",   1.00, "e^x",     "FRAC"),
     ("3",   1.00, "10^x",    "ABS"),
-    ("−",   1.00, "x^y",     "x!"),
+    ("−",   1.00, "y^x",     "x!"),     # Y 的 X 次方（HP 写法 yˣ，字母与 RPN 顺序一致）
     # 第 5 行
     ("0",   1.00, "√x",     None),
     (".",   1.00, "ln",     None),
-    ("⏎",   0.85, "log",    None),      # Enter
-    ("+",   1.00, "^{y}√x",    None),
+    ("↵",   1.50, "log",    None),      # Enter：↵（U+21B5）比 ⏎ 高；1.5 倍才够显眼
+    ("+",   1.00, "^{x}√y",    None),    # X 次根号 Y（HP 写法 ˣ√y）
 ]
 
 KEY = 10 * mm
@@ -157,6 +157,9 @@ def _unified_sub_size():
 SUB_SIZE_UNIFIED = _unified_sub_size()
 
 
+MAIN_DY = {"↵": -0.15 * mm}   # 个别主符号的垂直微调（↵ 按 600 dpi 渲染测得与右侧 + 的墨迹中心对齐）
+
+
 def draw_key(c, x, y, main, scale, fn1, fn2):
     c.setLineWidth(0.25)
     c.setStrokeGray(0.5)
@@ -181,11 +184,12 @@ def draw_key(c, x, y, main, scale, fn1, fn2):
     cy = y + 2.6 * mm + (4.7 * mm - size * CAP_H) / 2
     up_y = y + 7.3 * mm + (2.7 * mm - sub * CAP_H) / 2
 
-    # F0 主功能
+    # F0 主功能（↵ 的墨迹偏下且 1.5 倍已超出主字区：向上抬，借这把键上方空着的 Fn 页 2 位置）
     col = WHITE if invert else (0, 0, 0)
     w = _rich_width(main, "DVB", size)
-    _draw_rich(c, main, "DVB", size, cx - w / 2, cy, color=col)
-    draw_sqrt_bar(c, main, "DVB", size, cx - w / 2, cy, stroke_color=col)
+    dy = MAIN_DY.get(main, 0)
+    _draw_rich(c, main, "DVB", size, cx - w / 2, cy + dy, color=col)
+    draw_sqrt_bar(c, main, "DVB", size, cx - w / 2, cy + dy, stroke_color=col)
 
     sub_col = (0.85, 0.85, 0.85) if invert else GRAY
     # F2 功能（上方）

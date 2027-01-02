@@ -484,6 +484,9 @@ class TestGuiLabels(unittest.TestCase):
         for page in PAGE_LABELS:
             self.assertEqual(len(page), 20)
         # Fn 页 2 的布局（设计 02 §3.3）：S4 短按 X↔Y、长按由主循环关机
+        # Fn 页 1 的幂/根：键帽标 yˣ、ˣ√y（字母 = 栈寄存器，与 RPN 顺序一致）
+        self.assertEqual(PAGE_LABELS[1][15], "yˣ")
+        self.assertEqual(PAGE_LABELS[1][19], "ˣ√y")
         self.assertEqual(PAGE_LABELS[2],
                          ["Fn", "STO", "RCL", "X↔Y",
                           "CLX", "CLST", "DROP", "ROLL",

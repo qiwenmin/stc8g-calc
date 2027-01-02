@@ -80,12 +80,13 @@ Fn 是**一次性前缀键**：按 Fn 切到 Fn 页 1，再按切到 Fn 页 2；
 |------|------|------|------|
 | SIN  | COS  | TAN  | DRG  |
 | ASIN | ACOS | ATAN | 1/X  |
-| x²   | EXP  | 10^x | x^y  |
-| SQRT | LN   | LOG  | root |
+| x²   | EXP  | 10ˣ  | yˣ   |
+| SQRT | LN   | LOG  | ˣ√y  |
 
 - `C`（S4 短按）：清除整个输入，栈不变。
 - `DRG`：循环 `DEG → RAD → GRAD`，默认 DEG。
-- `x^y`：`2 Enter 3 Fn x^y` = 8。`root`：`27 Enter 3 Fn root` = 3。
+- `yˣ`（Y 的 X 次方，代码里叫 `x^y`）：`2 Enter 3 Fn −` = 8。`ˣ√y`（X 次根号 Y，代码里叫 `root`）：`27 Enter 3 Fn +` = 3。
+  字母即栈寄存器（HP 写法）：先输入的是 Y，后输入的是 X。
 
 ### Fn 页 2（栈与存储器）
 

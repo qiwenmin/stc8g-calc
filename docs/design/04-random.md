@@ -8,6 +8,7 @@
   **开机后第一次按键时**由 `main.c` 调用 `math_random_mix(io_millis())`：按键时刻
   （横幅 0.6 s 之后，人手抖动几十毫秒）异或进状态并推进两步。`SEED` 一定发生在某个
   按键之后，可复现性不受影响；`math_random_mix` 42 B + 调用点，Flash +62 B。
+  已实机验证通过（2027-01）。
 - **修订（FW_VER 56）**：Fn 页 2 重排为 S9–S11 STO/MR/MC、
   S13–S15 RND/RNDI/SEED、S17 ABS、S18 x!；随机数 key_id 不变。
 - **修订（FW_VER 55）**：Fn 页 2 曾按 S9–S16 =

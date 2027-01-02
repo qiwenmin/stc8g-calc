@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import os
+import re
 import threading
 
 from .cpu import CPU
@@ -39,10 +41,29 @@ def decode_segments(segments) -> str:
     return "".join(out)
 
 
+def map_symbols(map_path: str) -> dict:
+    """解析 sdld 生成的 .map，返回 {全局符号: (区域名, 地址)}。
+
+    区域名如 CSEG/XSEG/DSEG；只有全局符号（static 变量不在 map 中）。"""
+    symbols: dict = {}
+    area = None
+    with open(map_path, encoding="utf-8") as fh:
+        for line in fh:
+            head = re.match(r"^([A-Z]+)\s+([0-9A-F]{8})\s+[0-9A-F]{8}\s*=", line)
+            if head:
+                area = head.group(1)
+                continue
+            sym = re.match(r"^\s+([0-9A-F]{8})\s+(\S+)\s+(\S+)\s*$", line)
+            if sym and area:
+                symbols[sym.group(2)] = (area, int(sym.group(1), 16))
+    return symbols
+
+
 class Machine:
     def __init__(self, hex_path: str):
         code, _start = load_hex(hex_path)
         self.hex_path = hex_path
+        self._symbols = None                 # .map 符号表，首次查询时加载
         self.cpu = CPU(code, peripherals=self)
         self.tm1638 = TM1638()
         self._p3_latch = 0xFF
@@ -179,6 +200,17 @@ class Machine:
         if not self.powered:
             return " " * 8
         return decode_segments(self.tm1638.segments)
+
+    def iram_symbol(self, name: str):
+        """固件全局变量（IRAM，DSEG/ISEG）的地址；.map 缺失或符号不存在返回 None。
+        地址来自 firmware.hex 旁的 firmware.map，不写死链接布局。"""
+        if self._symbols is None:
+            map_path = os.path.splitext(self.hex_path)[0] + ".map"
+            self._symbols = map_symbols(map_path) if os.path.isfile(map_path) else {}
+        found = self._symbols.get(name)
+        if found is None or found[0] not in ("DSEG", "ISEG"):
+            return None
+        return found[1]
 
     def snapshot(self):
         return (

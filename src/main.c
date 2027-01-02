@@ -17,7 +17,9 @@
 #define IDLE_MS 60000            /* 空闲 60 s 关机；io_millis 为 16 位（65.5 s 回绕），
                                   无符号减法在回绕时仍正确，但阈值不能超过 65535 */
 
-static uint8_t page;            /* 0 主页面，1 Fn 页 1，2 Fn 页 2 */
+uint8_t page;                 /* 0 主页面，1 Fn 页 1，2 Fn 页 2。
+                                 非 static：模拟器 GUI 经 .map 的 _page 符号读 IRAM 得到当前页，
+                                 键帽布局直接跟随固件，不在 Python 里重复切页规则 */
 
 static void power_off(void) {
     io_power_on(false);

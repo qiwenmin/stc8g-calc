@@ -12,7 +12,7 @@
 | `cpu.py` | MCS-51 CPU：派发表执行、Timer2 中断、SDCC/STC 扩展编码 |
 | `tm1638.py` | TM1638 数码管/键盘外设模型（位平面、0x42 读键盘） |
 | `machine.py` | CPU + TM1638 + P3 口 + 电源锁存；后台线程实时运行 |
-| `gui.py` | Tkinter 图形界面：七段数码管 + 键盘 |
+| `gui.py` | Tkinter 图形界面：七段数码管 + 键盘。键帽所在页直接读固件 `main.c` 的 `page`（IRAM 全局 `_page`，经 `firmware.map` 定位），切页/回 Page 0 规则不在 Python 里重复 |
 
 ## 使用
 
@@ -57,5 +57,8 @@ python3 -m unittest discover -s tools/simulator/tests -v
 - 单存储器 STO/MR/MC：输入提交、X 替换、清零与溢出保持旧 M
 - 随机数：`SEED 42` 后 `RND` 序列与主机测试一致，`RNDI [1,3]` 首个结果 2
 - S4 短按 DEL、长按关机、断电后短按上电
+- Fn 页一次性对**每个键**成立，S4 也不例外（页 1 的 C、页 2 的 FRAC/ROLL 执行后回 Page 0）；
+  长按 Fn 只预览不切页（`test_fn_page_is_one_shot_for_every_key`，经 `_page` 断言）。GUI 曾自行
+  按 key_id 扣算页并把键 3 排除在外，导致 Fn 页按 C/FRAC 后键帽停留在 Fn 页，已改为直接读固件
 - Timer2 1 ms 中断（`wait_ms`、空闲关机计时）
 - 静态 XRAM 地址从 `.rel`/`.asm` 和 `firmware.map` 推导，测试不写死布局

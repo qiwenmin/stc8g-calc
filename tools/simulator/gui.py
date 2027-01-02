@@ -2,8 +2,9 @@
 """STC8G 计算器固件模拟器 GUI。
 
 加载已编译的 firmware.hex，在真实 8051 CPU 模拟器上运行固件，
-用 Tkinter 画七段数码管与键盘。固件行为（按键、长按、上电/关机）
-全部来自固件本身，GUI 只负责显示与按键注入。
+用 Tkinter 画七段数码管与键盘。固件行为（按键、长按、上电/关机、切页）
+全部来自固件本身，GUI 只负责显示与按键注入：键帽所在页直接读固件的
+page 变量（main.c，经 .map 定位），不在 Python 里重复切页规则。
 
 用法：
     python3 -m tools.simulator.gui [firmware.hex]
@@ -136,7 +137,8 @@ class CalculatorApp(tk.Tk):
         self.minsize(MIN_W, MIN_H)  # 防止缩小到破坏布局
         self.machine = Machine(hex_path)
         self.page = 0
-        self._fn_press_wall = None
+        # 固件 main.c 的 page（IRAM）；为 None 时键帽固定显示 Page 0（见 _firmware_page）
+        self._page_addr = self.machine.iram_symbol("_page")
         self._last_size = (0, 0)  # 上次缩放时的窗口尺寸
         self._build_ui()
         self.update_idletasks()
@@ -176,38 +178,27 @@ class CalculatorApp(tk.Tk):
         self._reset_btn = reset_btn
 
     def _make_press(self, key_id):
-        def handler(_event):
-            self.machine.key_down(key_id)
-            if key_id == 0:  # Fn：松开时按时长决定是否切页
-                import time as _time
-                self._fn_press_wall = _time.monotonic()
-        return handler
+        return lambda _event: self.machine.key_down(key_id)
 
     def _make_release(self, key_id):
-        def handler(_event):
-            self.machine.key_up(key_id)
-            if key_id == 0:
-                import time as _time
-                held_ms = (_time.monotonic() - self._fn_press_wall) * 1000.0 \
-                    if self._fn_press_wall is not None else 0
-                self._fn_press_wall = None
-                if held_ms < 800:  # 短按切页；长按预览由固件处理，不切页
-                    self.page = (self.page + 1) % 3
-                    self._relayout()
-            elif key_id != 3:
-                # Fn 页一次性：执行完回 Page 0（与 main.c 一致）
-                if self.page != 0:
-                    self.page = 0
-                    self._relayout()
-        return handler
+        return lambda _event: self.machine.key_up(key_id)
+
+    def _firmware_page(self, powered):
+        """键帽所在页 = 固件 main.c 的 page 变量。
+
+        切页（Fn 短按）、执行后回 Page 0（任何键，含 S4 的 DEL/C/FRAC/ROLL）、
+        长按 Fn 不切页、关机复位归零等规则全部由固件实现，这里只读不算。
+        旧版 GUI 在 Python 里按 key_id 自行扣算页，曾把键 3 排除在“回 Page 0”
+        之外，导致 Fn 页按 C/FRAC 后键帽停留在 Fn 页而固件已回 Page 0。"""
+        if not powered or self._page_addr is None:
+            return 0
+        return min(self.machine.cpu.iram[self._page_addr], 2)
 
     def _relayout(self):
         for key_id, btn in enumerate(self.buttons):
             btn.config(text=PAGE_LABELS[self.page][key_id])
 
     def _reset(self):
-        self.page = 0
-        self._relayout()
         self.machine.reset()
         self.machine.start()
 
@@ -232,8 +223,13 @@ class CalculatorApp(tk.Tk):
         segments, display_on, _brightness, powered, sim_ms, _instr = (
             self.machine.snapshot())
         self.display.update_segments(segments, on=display_on and powered)
+        page = self._firmware_page(powered)
+        if page != self.page:
+            self.page = page
+            self._relayout()
+        page_text = f"page {page}" if self._page_addr is not None else "page ?（缺 .map）"
         self.status.config(
-            text=f"page {self.page}   {'上电' if powered else '断电'}   "
+            text=f"{page_text}   {'上电' if powered else '断电'}   "
                  f"sim {sim_ms} ms")
         self.after(30, self._refresh)
 

@@ -339,6 +339,38 @@ class TestMachineEndToEnd(unittest.TestCase):
             self._press(k)
         self.assertEqual(self.m.display_text(), " 3.000 00")
 
+    def _page(self):
+        """固件 main.c 的 page 变量（经 .map 定位的 IRAM 全局符号 _page）。"""
+        addr = self.m.iram_symbol("_page")
+        self.assertIsNotNone(addr, "链接产物中缺少 _page（main.c 的 page 须为全局变量）")
+        return self.m.cpu.iram[addr]
+
+    def test_fn_page_is_one_shot_for_every_key(self):
+        # Fn 页是一次性的：任何键执行完都回 Page 0，S4（页 1 的 C、页 2 的
+        # FRAC/ROLL）也不例外。GUI 曾把键 3 排除在“回 Page 0”之外，Fn 页按
+        # C/FRAC 后键帽停留在 Fn 页而固件已回 Page 0（再按 sin 实际输入 7）。
+        self.assertEqual(self._page(), 0)
+        self._press(0)                                   # Fn → 页 1，横幅 F1
+        self.assertEqual(self.m.display_text(), "F1      ")
+        self.assertEqual(self._page(), 1)
+        self.m.key_down(0); self.m.run_until_ms(self.m.cpu.sim_ms + 1000)   # 长按：预览不切页
+        self.m.key_up(0); self.m.run_until_ms(self.m.cpu.sim_ms + 300)
+        self.assertEqual(self._page(), 1)
+        self.m.press(3, hold_ms=120)                     # S4 短按 = C
+        self.m.run_until_ms(self.m.cpu.sim_ms + 300)
+        self.assertEqual(self._page(), 0)
+        self.assertEqual(self.m.display_text(), " 0.000 00")
+        self._press(0); self._press(0)                   # Fn Fn → 页 2，横幅 F2
+        self.assertEqual(self.m.display_text(), "F2      ")
+        self.assertEqual(self._page(), 2)
+        self.m.press(3, hold_ms=120)                     # S4 短按 = FRAC
+        self.m.run_until_ms(self.m.cpu.sim_ms + 300)
+        self.assertEqual(self._page(), 0)
+        self._press(0); self._press(0); self._press(7)   # ROLL
+        self.assertEqual(self._page(), 0)
+        self._press(0); self._press(5)                   # 页 1 的 cos
+        self.assertEqual(self._page(), 0)
+
     def test_s4_long_press_still_powers_off(self):
         # Fn Fn 后长按 S4 必须关机，不能误执行 FRAC
         self._press(0); self._press(0)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2025-2026 BG1REN <bg1ren@qsl.net>
-"""随机数参考模型（与 src/calc_math.c 的 math_random_seed_bcd / math_random 逐位一致）。
+"""随机数参考模型（与 src/calc_math.c 的 math_random_seed_bcd / math_random / math_random_mix 逐位一致）。
 主机测试与模拟器测试用同一模型生成期望序列。
 
     python3 tools/host-tests/rnd_model.py <整数种子> [个数]
@@ -36,6 +36,12 @@ def seed_bcd(bs):
     return s if s else 0x9E3779B9
 
 
+def mix(state, v):
+    """math_random_mix(v)：开机后第一次按键时把 io_millis() 异或进状态并推进两步
+    （v 低字节进 state 最低字节、高字节进次低字节），状态为 0 时兜底 0x9E3779B9。"""
+    state ^= (v & 0xFF) | ((v >> 8) << 8)
+    state = xs(xs(state))
+    return state if state else 0x9E3779B9
 def rnd(state):
     digits = 0
     for _ in range(9):

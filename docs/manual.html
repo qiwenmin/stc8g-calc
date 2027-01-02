@@ -324,7 +324,7 @@
   <tr><td><kbd>6</kbd></td><td>RNDI</td><td>X 换成 Y 到 X 之间的均匀随机整数（含两端），先输入下限、再输入上限；栈效果同二元运算（Y 变为旧 Z）</td></tr>
 </table>
 
-<p>没有设种子时，种子由上电计时器取值决定（不是真随机），每次开机序列不同。需要可复现的序列时先用 SEED 设定，例如：</p>
+<p>没有设种子时，开机后第一次按键的时刻会被混入发生器状态（不是真随机），所以每次开机的序列通常都不同；要可复现的序列就先用 SEED 设定。例如：</p>
 <div class="example">
   <b>种子 42 后掷两次骰子</b><br>
   <kbd>4</kbd><kbd>2</kbd> <kbd class="fn">Fn</kbd><kbd class="fn">Fn</kbd><kbd>4</kbd>（SEED）<br>

@@ -190,7 +190,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_boot_banner_then_zero(self):
         m = Machine(HEX_PATH)
         m.run_until_ms(300)
-        self.assertEqual(m.display_text(), "b60     ")
+        self.assertEqual(m.display_text(), "b61     ")
         m.run_until_ms(1500)
         self.assertEqual(m.display_text(), " 0.000 00")
         self.assertTrue(m.powered)
@@ -447,6 +447,23 @@ class TestMachineEndToEnd(unittest.TestCase):
                        " 677.0-03", " 544.3-03"):
             self._press(0); self._press(0); self._press(9)
             self.assertEqual(self.m.display_text(), expect)
+
+    def test_boot_sequence_depends_on_first_key_time(self):
+        # 上电路径周期确定，forth_init 里用 io_millis 做的种子每次开机都相同（模拟器实测
+        # 104 ms），没有混入时每次开机的 RND 序列一模一样。FW_VER 61 起开机后第一次按键的
+        # 时刻由 main.c 混入状态（math_random_mix）：第一次按键时刻不同 → 序列不同；
+        # 同一时刻 → 相同（确定性）。SEED 在混合之后仍给出文档序列（见上一个测试）。
+        def boot_first_rnd(first_key_ms):
+            self.m.reset()
+            self.m.run_until_ms(first_key_ms)
+            for k in (0, 0, 9):               # Fn（开机后第一个键）Fn RND
+                self._press(k)
+            return self._stack()[0]
+        a = boot_first_rnd(1500)
+        self.assertEqual(a, boot_first_rnd(1500))
+        b = boot_first_rnd(1900)
+        self.assertNotEqual(a, b)
+        self.assertTrue(0.0 <= a < 1.0 and 0.0 <= b < 1.0)
 
     def test_random_int_range(self):
         # SEED 42 后 1 ENTER 3（key 14 = '3'）Fn Fn RNDI（S11 = key 10，线程码）：

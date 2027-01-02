@@ -7,15 +7,18 @@
 #include <stdbool.h>
 #include "io.h"
 #include "display_fmt.h"
+#include "calc_math.h"
 #include "forth.h"
 
 /* 主循环只负责：上电初始化、按键扫描、Fn/S4 长按（切页/全精度预览/关机）、
    空闲关机。其余一切按键动作都是 forth.c 字典中的词条。 */
 
-#define FW_VER 60            /* 开机右上角显示 "b60" 0.6 s；每次改固件递增，用于确认烧录版本 */
+#define FW_VER 61            /* 开机右上角显示 "b61" 0.6 s；每次改固件递增，用于确认烧录版本 */
 #define LONG_PRESS_MS 800
 #define IDLE_MS 60000            /* 空闲 60 s 关机；io_millis 为 16 位（65.5 s 回绕），
                                   无符号减法在回绕时仍正确，但阈值不能超过 65535 */
+
+static uint8_t first_key = 1;  /* 开机后尚未按过键：第一次按键时混入随机数种子（设计 04） */
 
 uint8_t page;                 /* 0 主页面，1 Fn 页 1，2 Fn 页 2。
                                  非 static：模拟器 GUI 经 .map 的 _page 符号读 IRAM 得到当前页，
@@ -95,6 +98,10 @@ void main(void) {
         if (first >= 20) {                          /* 不应发生，防御 */
             while (io_key() != 0xFF) { }
             continue;
+        }
+        if (first_key) {                           /* 开机后第一次按键：时刻混入随机数状态 */
+            first_key = 0;
+            math_random_mix(io_millis());
         }
 
         if (first == 3) {                         /* S4：长按关机 / 短按走当前页的 DEL/C/ROLL 词条 */

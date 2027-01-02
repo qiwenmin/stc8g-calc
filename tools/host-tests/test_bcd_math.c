@@ -529,7 +529,22 @@ int main(void) {
       v.pad = w.pad = 0;
       v = B("42"); w = B("-42"); math_random_seed_bcd(&v); math_random(&v); math_random_seed_bcd(&w); math_random(&w); chk_true("seed ±42 differ", memcmp(&v, &w, sizeof v) != 0);
       v = B("0"); math_random_seed_bcd(&v); for (k = 0; k < 100; k++) math_random(&w); chk_true("seed 0 ok", L(&w) >= 0 && L(&w) < 1);
-      v = B("0.1"); math_random_seed_bcd(&v); math_random(&v); w = B("1e11"); math_random_seed_bcd(&w); math_random(&w); chk_true("seed 0.1 vs 1e11 differ", memcmp(&v, &w, sizeof v) != 0); }
+      v = B("0.1"); math_random_seed_bcd(&v); math_random(&v); w = B("1e11"); math_random_seed_bcd(&w); math_random(&w); chk_true("seed 0.1 vs 1e11 differ", memcmp(&v, &w, sizeof v) != 0);
+      /* 开机后第一次按键的时刻混入状态（math_random_mix）：同刻同序列、异刻异序列；
+         SEED 在混合之后仍给出文档序列 */
+      { bcd_t a[3], c[3]; int j;
+        memset(a, 0, sizeof a); memset(c, 0, sizeof c);   /* math_random 不写 pad 字节 */
+        math_random_seed(0x9E3779B9u + 104); math_random_mix(1234); for (j = 0; j < 3; j++) math_random(&a[j]);
+        math_random_seed(0x9E3779B9u + 104); math_random_mix(1234); for (j = 0; j < 3; j++) math_random(&c[j]);
+        chk_true("mix same time same seq", memcmp(a, c, sizeof a) == 0);
+        math_random_seed(0x9E3779B9u + 104); math_random_mix(1235); math_random(&c[0]);
+        chk_true("mix different time differs", memcmp(&a[0], &c[0], sizeof a[0]) != 0);
+        math_random_seed(0x9E3779B9u + 104); math_random(&c[0]);
+        chk_true("mix changes boot seq", memcmp(&a[0], &c[0], sizeof a[0]) != 0);
+        math_random_seed(0x9E3779B9u + 104); math_random_mix(1234); v = B("42"); math_random_seed_bcd(&v);
+        for (j = 0; j < 2; j++) { bcd_t e = B(ref42[j]); math_random(&w); chk("SEED after mix seq", &w, L(&e), 0); }
+        math_random_seed(0x9E3779B9u); math_random_mix(0x9E3779B9u & 0xFFFF); math_random(&w);
+        chk_true("mix keeps state nonzero", L(&w) >= 0 && L(&w) < 1); } }
     end();
 
     printf("\n%d checks, %d failures\n", count, fails);

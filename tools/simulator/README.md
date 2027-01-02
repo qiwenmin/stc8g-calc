@@ -45,7 +45,7 @@ python3 -m unittest discover -s tools/simulator/tests -v
 
 ## 已验证行为
 
-- 上电横幅 `b60` → ` 0.000 00`（BCD 版，FW_VER 60，9 位有效数字）
+- 上电横幅 `b61` → ` 0.000 00`（BCD 版，FW_VER 61，9 位有效数字）
 - 9 位有效数字输入/运算（`123456789 Enter 1 +` → ` 123.5 06`，第 10 位起忽略）、`1 EE 99` 合法、
   `999999999 EE 99` 溢出、Fn 长按 7 位预览
 - 模拟器以 SDCC 自带的 ucsim 为参考逐指令差分校验（`RL A` 曾被误实现为 `RLC A`，已修复）
@@ -58,7 +58,8 @@ python3 -m unittest discover -s tools/simulator/tests -v
   INT/FRAC/ABS/x!、整行预留；S4 短按 X↔Y、长按关机
 - 单存储器 STO/RCL（HP 语义）：STO 提交输入不动栈，RCL 提交输入后把 M 压入 X；
   `0 STO` 清 M；输入溢出时 STO/RCL 都保持旧 M 与原栈
-- 随机数：`SEED 42` 后 `RND` 序列与主机测试一致，`RNDI [1,3]` 首个结果 2
+- 随机数：`SEED 42` 后 `RND` 序列与主机测试一致，`RNDI [1,3]` 首个结果 2；开机后第一次按键
+  的时刻不同则开机序列不同、相同则相同（`test_boot_sequence_depends_on_first_key_time`）
 - S4 短按 DEL、长按关机、断电后短按上电
 - Fn 页一次性对**每个键**成立，S4 也不例外（页 1 的 C、页 2 的 X↔Y/ROLL 执行后回 Page 0）；
   长按 Fn 只预览不切页（`test_fn_page_is_one_shot_for_every_key`，经 `_page` 断言）。GUI 曾自行

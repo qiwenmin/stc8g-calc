@@ -632,6 +632,18 @@ static uint8_t rnd_digit(void) {           /* xorshift32 高字节，拒绝采�
     return (uint8_t)((unsigned char)v % (unsigned char)10);
 }
 
+/* 开机后第一次按键时由 main.c 调用：把按键时刻（io_millis）混入状态并推进两步。
+   上电路径是周期确定的，forth_init 里用 io_millis 做的种子每次开机都相同（模拟器
+   实测 104 ms），开机后的序列会一模一样；而第一次按键的时刻带有人手抖动（几十毫秒），
+   异或进状态后序列就各不相同。SEED 一定发生在某个按键之后，可复现性不受影响。 */
+void math_random_mix(uint16_t v) {
+    rs0 ^= (uint8_t)v;
+    rs1 ^= (uint8_t)(v >> 8);
+    xs_next();
+    xs_next();
+    if (!(rs0 | rs1 | rs2 | rs3)) math_random_seed(0x9E3779B9u);
+}
+
 void math_random(__xdata bcd_t *r) {
     __xdata uint8_t *m = r->m;
     uint8_t i, v;

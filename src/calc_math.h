@@ -63,8 +63,11 @@ math_err math_err_last(void);
 void math_clear_err(void);
 
 /* 随机数：xorshift32（设计 04）。math_random 产生 [0, 1) 内 9 位十进制均匀数；
-   math_random_seed_bcd 以 x 的 8 个字节做滚动哈希作种子（含符号）。
+   math_random_seed_bcd 以 x 的 8 个字节做滚动哈希作种子（含符号）；
+   math_random_mix 由 main.c 在开机后第一次按键时混入按键时刻（上电种子是常数，
+   没有这一步每次开机的序列都相同）。
    种子 0 兜底为固定非零常数。非密码学用途。 */
 void math_random_seed(uint32_t seed);
 void math_random_seed_bcd(const __xdata bcd_t *x);
 void math_random(__xdata bcd_t *r);
+void math_random_mix(uint16_t v);         /* 开机后第一次按键时混入 io_millis() */

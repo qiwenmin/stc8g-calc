@@ -18,7 +18,7 @@ tools/host-tests/run.sh            # 可选参数：decimal 随机向量数（�
 | `test_io.c` | TM1638 字符到段码映射 | `src/io.c`，硬件寄存器由 `stc15.h` 桩替代 |
 | `stc15.h` | 主机测试的 SFR/SBIT 桩，仅用于编译 `src/io.c` | — |
 | `mock_io.c/.h` | 显示缓冲的桩实现（`cap_buf`），外加 `io_millis`/`io_beep` 桩 | — |
-| `rnd_model.py` | 随机数参考模型（与 `math_random_seed_bcd`/`math_random` 逐位一致），生成 `SEED n` 后的期望序列 | — |
+| `rnd_model.py` | 随机数参考模型（与 `math_random_seed_bcd`/`math_random`/`math_random_mix` 逐位一致），生成 `SEED n` 后的期望序列 | — |
 | `size_report.py` | 按函数统计固件 Flash 占用（重新汇编 `.pio/build/.../*.asm` 取 `.lst` 地址） | 先 `pio run` |
 
 `test_forth.c` 通过 `forth_press(page, key_id)` 模拟按键，页/key_id 布局

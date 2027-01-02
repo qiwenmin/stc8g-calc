@@ -82,6 +82,25 @@ static void chk_true(const char *name, int cond) {
     if (!cond) { printf("  FAIL %-28s expected true\n", name); fails++; }
 }
 
+/* 输入回显：位置 0 符号 + 7 个字符（小数点附在前一字符后，同模拟器的 display_text） */
+static void disp_text(char *out) {
+    int i, n = 0;
+    for (i = 0; i < 8; i++) {
+        uint8_t c = (uint8_t)(cap_buf[i] & 0x7F);
+        out[n++] = c ? (char)c : ' ';
+        if (cap_buf[i] & 0x80) out[n++] = '.';
+    }
+    while (n > 0 && out[n - 1] == ' ') n--;   /* 去掉末尾空位，期望串可写短些 */
+    out[n] = 0;
+}
+
+static void chk_disp(const char *name, const char *want) {
+    char got[20];
+    disp_text(got);
+    count++;
+    if (strcmp(got, want) != 0) { printf("  FAIL %-28s got '%s' want '%s'\n", name, got, want); fails++; }
+}
+
 /* 相对误差 ≤ reltol（|ref| < 1 时用绝对误差） */
 static void chk_rel(const char *name, bcd_t got, double ref, double reltol) {
     long double g = L(&got);
@@ -162,6 +181,22 @@ int main(void) {
     R(); D("7"); P0(18);
     D("123456789"); D("5"); P0(18); chk("10th digit ignored", X(), "123456789");
     R(); D("123456789"); D("9"); D("9"); D("9"); P0(18); chk("11th+ digits ignored", X(), "123456789");
+    /* 输入回显：位置 0 是符号，输入串只占 1..7；超过 7 个字符右对齐滚动。曾把阈值写成
+       > 8，恰好 8 个字符时第 8 个被写到位置 8（不可见，且越界写到了 display_buf 之外），
+       第 9 个字符才一下子滚两位。cap_oflow 记录任何越界位置的写入。 */
+    { static const char *step[9] = { " 1", " 12", " 123", " 1234", " 12345", " 123456", " 1234567", " 2345678", " 3456789" };
+      static const char dig[9] = { '1', '2', '3', '4', '5', '6', '7', '8', '9' };
+      int k; char d[2];
+      R(); cap_oflow = 0;
+      for (k = 0; k < 9; k++) { d[0] = dig[k]; d[1] = 0; D(d); chk_disp("echo scroll", step[k]); }
+      P0(1); chk_disp("echo E after 9 digits", " 456789E"); D("9"); chk_disp("echo exp 1st digit", " 56789E9");
+      D("9"); chk_disp("echo exp 2nd digit", " 6789E99");
+      chk_true("echo no out-of-range write", cap_oflow == 0);
+      R(); D("1.234567"); chk_disp("echo 7 chars with dot", " 1.234567"); D("8"); chk_disp("echo 8th char scrolls", " 2345678");
+      P0(2); chk_disp("echo CHS sign position", "-2345678");
+      chk_true("echo no out-of-range write 2", cap_oflow == 0);
+      R(); D("1234567"); P0(1); chk_disp("echo E after 7 digits", " 234567E");   /* len 8 → 滚动，E 可见 */
+      chk_true("echo no out-of-range write 3", cap_oflow == 0); }
     R(); D("0.000000000001"); P0(18); chk("tiny input", X(), "1e-12");
     R(); D("1"); P0(1); D("99"); P0(2); P0(18);          /* 1 EE 99 CHS(指数取负) */
     chk("1e-99", X(), "1e-99");

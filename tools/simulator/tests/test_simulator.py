@@ -190,7 +190,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_boot_banner_then_zero(self):
         m = Machine(HEX_PATH)
         m.run_until_ms(300)
-        self.assertEqual(m.display_text(), "b58     ")
+        self.assertEqual(m.display_text(), "b59     ")
         m.run_until_ms(1500)
         self.assertEqual(m.display_text(), " 0.000 00")
         self.assertTrue(m.powered)
@@ -200,6 +200,20 @@ class TestMachineEndToEnd(unittest.TestCase):
             self.m.press(k, hold_ms=120, gap_ms=60)
             self.m.run_until_ms(self.m.cpu.sim_ms + 600)
             self.assertEqual(self.m.display_text(), expect)
+
+    def test_input_echo_scrolls_after_seven_chars(self):
+        # 位置 0 是符号，输入串占 1..7；第 8 个字符起右对齐滚动。旧固件阈值写成 > 8，
+        # 恰好 8 个字符时第 8 个被写到位置 8（不可见），第 9 个才一下子滚两位
+        for k, expect in [(12, " 1"), (13, " 12"), (14, " 123"), (8, " 1234"), (9, " 12345"),
+                          (10, " 123456"), (4, " 1234567"), (5, " 2345678"), (6, " 3456789")]:
+            self._press(k)
+            self.assertEqual(self.m.display_text().rstrip(), expect)
+        self._press(1)                                   # EE
+        self.assertEqual(self.m.display_text().rstrip(), " 456789E")
+        self._press(6); self._press(12)                   # 91（99 会溢出）
+        self.assertEqual(self.m.display_text().rstrip(), " 6789E91")
+        self._press(18)
+        self.assertEqual(self._stack()[0], 123456789e91)
 
     def test_enter_pushes_value(self):
         for k in (12, 17, 14):

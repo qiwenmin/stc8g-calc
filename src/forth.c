@@ -140,15 +140,17 @@ static void set_error(uint8_t code) {
     io_beep();
 }
 
-/* 输入回显：首位符号 + 输入串（小数点不占位）+ 指数；超过 8 位时右对齐滚动
-   （保留末 7 个字符，指数始终可见）。直接定位显示，不经缓冲区。 */
+/* 输入回显：位置 0 是符号，输入串（小数点不占位）+ 指数占位置 1..7 共 7 个字符；
+   超过 7 个字符时右对齐滚动（保留末 7 个字符，指数始终可见）。直接定位显示，不经缓冲区。
+   （曾把阈值写成 > 8：恰好 8 个字符时既不滚动又放不下，第 8 个字符被写到位置 8 而不可见，
+   9 位输入后第 9 个字符才一下子滚两位。） */
 static void display_input(void) {
     static uint8_t di_pos;                 /* 跨 io_* 调用，静态省寄存器保护 */
     uint8_t len, ex, start, i, c;
     ex = exp_mode ? (uint8_t)(expo_len + 1 + (exp_neg ? 1 : 0)) : 0;   /* 指数段长度 */
     len = (uint8_t)(mant_len + ex);
     if (mant_len == 0) len = 1;
-    start = (len > 8) ? (uint8_t)(len - 7) : 0;
+    start = (len > 7) ? (uint8_t)(len - 7) : 0;
     io_display_clear();
     io_display_put_char(0, in_neg ? '-' : ' ');
     di_pos = 1;

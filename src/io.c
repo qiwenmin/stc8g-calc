@@ -144,12 +144,13 @@ void io_enable_interrupts(void) {
     EA = 1; // 全局中断使能
 }
 
+/* 位置越界（≥ 8）一律丢弃：display_buf 只有 8 字节，越界会写到相邻变量 */
 void io_display_put_char(uint8_t pos, uint8_t ch) {
-    display_buf[pos] = ch;
+    if (pos < 8) display_buf[pos] = ch;
 }
 
 void io_display_put_dot(uint8_t pos) {
-    display_buf[pos] |= 0x80;
+    if (pos < 8) display_buf[pos] |= 0x80;
 }
 
 void io_display_clear(void) {

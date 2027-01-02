@@ -95,7 +95,8 @@ static void do_ln(void) {
 }
 
 /* t[R0] = e^(t[R0])。范围检查后 k = round(x/ln2)，
-   r = x − k·ln2_hi − k·ln2_lo（Cody-Waite：hi 11 位，乘 |k| ≤ 333 精确），
+   r = x − k·ln2_hi − k·ln2_lo（Cody-Waite：hi 11 位，|k| ≤ 333 时乘积至多 14 位，13 位下末位
+   截断对 r 的影响 ≤ 5e-12，远小于级数余项），
    e^r = Horner(KEXP8, 9)（|r| ≤ ln2/2 时余项 r^9/9! ≤ 1.6e-10），再乘 2^|k|。 */
 static void do_exp(void) {
     static int16_t k;

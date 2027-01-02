@@ -692,6 +692,8 @@ Flash 节省有限（−345 B，2.1%）：位数在代码里多是立即数，�
 
 `README.md`、`docs/manual.html`、`docs/design/README.md`、`tools/host-tests/README.md`、
 `tools/simulator/README.md`、`docs/feature-notes.md` 已按 9 位 / FW_VER 58 更新。
+设计取舍的提炼（为什么这样选、还考虑过什么、维护时要注意什么）另见设计 07
+`07-bcd-rationale.md`。
 
 ### 16.5 硬件验证
 

@@ -38,10 +38,15 @@ def function_sizes(asm_path):
             assemble(text, d)
         lst = open(os.path.join(d, "x.lst"), encoding="utf-8", errors="replace").read()
     sizes, start, cur = {}, {}, None
+    in_code = False
     for ln in lst.split("\n"):
+        if re.match(r"^\s*\d+\s+\.area\s", ln):        # 列表中的 .area 行（无地址）：按属性跟踪代码区
+            in_code = "(CODE)" in ln
+            cur = None
+            continue
         m = re.match(r"^\s*[0-9A-F]{6}\s+\d+\s+(_[A-Za-z]\w*):", ln)
         if m:
-            cur = m.group(1)
+            cur = m.group(1) if in_code else None   # 数据区的变量标签（DSEG/XSEG…）不是函数
             continue
         m = re.match(r"^\s*(?:u\s+)?([0-9A-F]{6})\s+((?:[0-9A-F]{2} )+)", ln)
         if m and cur:

@@ -117,7 +117,8 @@ Y/Z/T 不变并丢弃当前输入；`MC` 将 M 清零，不影响栈。M 上电�
 超出（如 `999999999 EE 99`）显示 `E-0F` 并保留原栈；
 小于 10⁻⁹⁹ 的非零值下溢为 `0`（不报错）。四则运算舍入到 9 位、
 ties 远离零；超越函数在保证区间内相对误差 ≤ 5×10⁻⁹
-（实测最差 0.62 ulp，即 9 位内基本正确舍入），见 `docs/design/06-bcd-math-refactor.md`。
+（实测最差 0.62 ulp，即 9 位内基本正确舍入），见 `docs/design/06-bcd-math-refactor.md`；
+设计上的取舍与维护须知见 `docs/design/07-bcd-rationale.md`。
 
 ## 实现架构：最小 Forth + threaded code
 
@@ -174,7 +175,7 @@ pio run -t upload      # 通过 stcgal 烧录（需串口，会自动断电重�
 | `boards/stc8g1k17.json` | PlatformIO 板级定义 |
 | `docs/manual.html` | 使用者手册（单页 HTML） |
 | `docs/HARDWARE.md` | 硬件方案与电路图核对文档 |
-| `docs/design/` | 设计文档：01 `float` 数值方案（已被 06 取代）、02 操作集与键盘、03 代码复用评估、04 随机数、05 线程码、06 BCD 浮点重构 |
+| `docs/design/` | 设计文档：01 `float` 数值方案（已被 06 取代）、02 操作集与键盘、03 代码复用评估、04 随机数、05 线程码、06 BCD 浮点重构、07 BCD 重构的取舍与维护指南 |
 | `docs/feature-notes.md` | 功能介绍素材（按键序列示例等） |
 | `docs/keycaps.pdf` | 键帽纸打印文档（生成脚本 `tools/keycaps/`） |
 | `tools/host-tests/` | 主机侧测试（`run.sh`） |

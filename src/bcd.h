@@ -55,10 +55,10 @@ extern math_err bcd_last_err;
 
 typedef struct {
     uint8_t  b[WDIG];   /* 每字节一位数字 0..9；b[0] 为首位（非零时 1..9） */
-    int8_t   e;         /* 十进制指数：值 = ±b[0].b[1]…b[15] × 10^e。中间结果用饱和运算：
+    int8_t   e;         /* 十进制指数：值 = ±b[0].b[1]…b[12] × 10^e。中间结果用饱和运算：
                           |e| ≥ 127 的值最终必然溢出/下溢，由 wto_bcd 正确报告 */
     uint8_t  s;         /* 0 正 1 负 */
-} wbcd_t;               /* 18 B */
+} wbcd_t;               /* 15 B */
 
 #define NR      5       /* 工作寄存器数 */
 #define R0      0
@@ -104,7 +104,7 @@ void whorner(uint8_t start, uint8_t n); /* t[R0] = Horner(bcd_k[start..start+n�
 
 /* 公开格式 ↔ 工作格式 */
 void wfrom_bcd(const __xdata bcd_t *x);   /* t[R0] = x（保护位补 0） */
-void wto_bcd(__xdata bcd_t *r);           /* *r = round12(t[R0])；E > 99 报 M_OVERFLOW 且不写；
+void wto_bcd(__xdata bcd_t *r);           /* *r = 舍入到 9 位的 t[R0]；E > 99 报 M_OVERFLOW 且不写；
                                             E < −99 静默归 0 */
 
 /* 高位在前的 n 位数字（每字节一位）加 1；返回 true 表示溢出进位（数字已全 0）。

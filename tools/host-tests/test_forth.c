@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Copyright (C) 2025-2026 BG1REN <bg1ren@qsl.net> */
-
-/* Forth 字典行为测试：在主机上编译 src/forth.c + calc_math.c + display_fmt.c，
-   经 forth_press() 模拟按键（页/key_id 布局见 forth.c 的 key_words 表）。
-   运行：
-     gcc -O1 -Wall -I. -I../../src test_forth.c ../../src/forth.c \
-         ../../src/calc_math.c ../../src/display_fmt.c mock_io.c -lm -o /tmp/tf && /tmp/tf */
+ * Copyright (C) 2025-2026 BG1REN <bg1ren@qsl.net>
+ *
+ * Forth 字典行为测试（BCD 版，设计 06）：在主机上编译 src/forth.c +
+ * calc_math.c + display_fmt.c + bcd.c，经 forth_press() 模拟按键
+ * （页/key_id 布局见 forth.c 的 key_bytes 表），栈值用 9 位十进制串精确比对，
+ * 或与 long double 参考值按相对误差比对。
+ * 运行：tools/host-tests/run.sh，或
+ *   gcc -O1 -Wall -I. -I../../src test_forth.c ../../src/forth.c ../../src/bcd.c \
+ *       ../../src/calc_math.c ../../src/bcd_consts.c ../../src/display_fmt.c mock_io.c -lm -o /tmp/tf && /tmp/tf */
 #include <stdio.h>
 #include <math.h>
 #include <stdio.h>
@@ -17,50 +19,118 @@
 
 static int fails = 0, count = 0;
 
-static void chk(const char *name, float got, float want, float tol) {
+/* "[-]d[.ddd][e[-]ee]" → bcd_t（至多 9 位有效数字，精确；多余位丢弃） */
+static bcd_t B(const char *s) {
+    bcd_t r;
+    int neg = 0, e = 0, nd = 0, i, seen = 0, frac = 0;
+    unsigned char d[9] = {0};
+    bcd_zero(&r);
+    if (*s == '-') { neg = 1; s++; }
+    for (; *s && *s != 'e'; s++) {
+        if (*s == '.') { frac = 1; continue; }
+        if (*s == '0' && !seen) { if (frac) e--; continue; }
+        seen = 1;
+        if (nd < 9) d[nd] = (unsigned char)(*s - '0');
+        nd++;
+        if (frac) e--;
+    }
+    if (*s == 'e') e += atoi(s + 1);
+    if (nd == 0) return r;
+    r.s = (uint8_t)neg;
+    r.m[0] = (uint8_t)(d[0] << 4);
+    for (i = 1; i < 9; i++) {
+        if (i & 1) r.m[i >> 1] |= d[i]; else r.m[i >> 1] = (uint8_t)(d[i] << 4);
+    }
+    r.e = (uint8_t)(e + nd - 1 + BCD_BIAS);
+    return r;
+}
+
+static long double L(const bcd_t *x) {
+    char buf[64];
+    int i, p = 0;
+    buf[p++] = x->s ? '-' : '+';
+    for (i = 0; i < 9; i++) buf[p++] = (char)('0' + BCD_DIG(x, i));
+    sprintf(buf + p, "e%d", (int)x->e - 99 - 8);
+    return strtold(buf, NULL);
+}
+
+static bcd_t tv;   /* 取栈值做值比较的临时 */
+
+static void print_b(const bcd_t *x) {
+    char buf[64];
+    int i, p = 0;
+    buf[p++] = x->s ? '-' : '+';
+    buf[p++] = (char)('0' + BCD_DIG(x, 0));
+    buf[p++] = '.';
+    for (i = 1; i < 9; i++) buf[p++] = (char)('0' + BCD_DIG(x, i));
+    sprintf(buf + p, "e%d", (int)x->e - 99);
+    fputs(buf, stdout);
+}
+
+/* 与 9 位十进制串逐位相同 */
+static void chk(const char *name, bcd_t got, const char *want) {
+    bcd_t w = B(want);
     count++;
-    if (fabsf(got - want) > tol) {
-        printf("  FAIL %-28s got %.9g want %.9g\n", name, (double)got, (double)want);
+    if (memcmp(&got, &w, sizeof got) != 0) {
+        printf("  FAIL %-28s got ", name); print_b(&got); printf(" want %s\n", want);
         fails++;
     }
 }
+
 static void chk_true(const char *name, int cond) {
     count++;
     if (!cond) { printf("  FAIL %-28s expected true\n", name); fails++; }
 }
 
-static void D(const char *s) {           /* Page 0 数字/小数点 */
-    for (; *s; s++) {
-        if (*s == '.') forth_press(0, 17);
-        else if (*s >= '0' && *s <= '9') {
-            int d = *s - '0';
-            forth_press(0, d == 0 ? 16 : d <= 3 ? 11 + d : d <= 6 ? 4 + d : d - 3);
-        }
-    }
-}
-#define P0(k) forth_press(0, k)
-#define P1(k) forth_press(1, k)
-#define P2(k) forth_press(2, k)
-
-static void chk_rel(const char *name, float got, double ref, double reltol) {
+/* 相对误差 ≤ reltol（|ref| < 1 时用绝对误差） */
+static void chk_rel(const char *name, bcd_t got, double ref, double reltol) {
+    long double g = L(&got);
     count++;
-    if (fabs((double)got - ref) > reltol * (fabs(ref) > 1.0 ? fabs(ref) : 1.0)) {
-        printf("  FAIL %-28s got %.9g ref %.9g\n", name, (double)got, ref);
+    if (fabsl((long double)g - ref) > reltol * (fabsl(ref) > 1.0 ? fabsl(ref) : 1.0)) {
+        printf("  FAIL %-28s got ", name); print_b(&got); printf(" ref %.20Lg\n", (long double)ref);
         fails++;
     }
 }
 
-/* 经键盘输入数值 v 后执行 page1 的 key；返回实际入栈的 float32 值 */
-static float press_num(double v, int key) {
-    char buf[16]; float parsed;
-    snprintf(buf, sizeof buf, "%.4f", v);
-    { int n = (int)strlen(buf);                    /* 裁掉尾随 0 与小数点，避免科学计数法 */
-      while (n > 1 && buf[n-1] == '0') buf[--n] = 0;
-      if (n > 1 && buf[n-1] == '.') buf[--n] = 0; }
-    parsed = strtof(buf, NULL);
-    if (buf[0] == '-') { D(buf + 1); P0(2); } else D(buf);
-    forth_press(1, key);
-    return parsed;
+#define P0(k) forth_press(0, k)
+#define P1(k) forth_press(1, k)
+#define P2(k) forth_press(2, k)
+
+static void press_digit(int d) { forth_press(0, d == 0 ? 16 : d <= 3 ? 11 + d : d <= 6 ? 4 + d : d - 3); }
+
+/* 键入十进制串 "[-]mantissa[.[e[-]exp]]"：CHS 在尾数/指数输入之后按（对输入取负），
+ * EE 进入指数模式；指数最多两位。*/
+static void D(const char *s) {
+    int neg = 0, i, n;
+    char mant[32], exp_[8];
+    n = 0;
+    if (*s == '-') { neg = 1; s++; }
+    while (*s && *s != 'e' && *s != 'E') mant[n++] = *s++;
+    mant[n] = 0;
+    exp_[0] = 0;
+    if (*s) {
+        int eneg = 0, k = 0;
+        s++;
+        if (*s == '-') { eneg = 1; s++; }
+        if (*s == '+') s++;
+        while (*s && k < 2) exp_[k++] = *s++;
+        exp_[k] = 0;
+        (void)eneg;
+        for (i = 0; mant[i]; i++) {
+            if (mant[i] == '.') forth_press(0, 17);
+            else press_digit(mant[i] - '0');
+        }
+        if (neg) P0(2);
+        P0(1);
+        if (eneg) P0(2);
+        for (i = 0; exp_[i]; i++) press_digit(exp_[i] - '0');
+        return;
+    }
+    for (i = 0; mant[i]; i++) {
+        if (mant[i] == '.') forth_press(0, 17);
+        else press_digit(mant[i] - '0');
+    }
+    if (neg) P0(2);
 }
 
 #define X() forth_stack(0)
@@ -70,182 +140,249 @@ static float press_num(double v, int key) {
 #define R() do { forth_init(); math_set_angle(ANG_DEG); } while (0)
 
 int main(void) {
-    /* 输入规则 */
-    R(); D("123"); P0(18); chk("123 Enter", X(), 123, 0);
-    R(); D("007"); P0(18); chk("007 -> 7", X(), 7, 0);
-    R(); D("0.00000012345678"); P0(18); chk("7 sig digits", X(), 1.234567e-7f, 1e-12f);
-    R(); D("1.3"); P0(1); D("12"); P0(18); chk("1.3 EE 12", X(), 1.3e12f, 1e6f);
+    /* 输入规则：9 位有效数字（第 10 位起忽略），EE 两位指数，EE 99 合法 */
+    R(); D("123"); P0(18); chk("123 Enter", X(), "123");
+    R(); D("007"); P0(18); chk("007 -> 7", X(), "7");
+    R(); D("0.000000000123456789012345"); P0(18); chk("9 sig digits", X(), "1.23456789e-10");
+    R(); D("1.3"); P0(1); D("12"); P0(18); chk("1.3 EE 12", X(), "1.3e12");
     R(); D("7"); P0(18);
     D("1"); P0(1); D("99"); P0(18);
-    chk_true("EE 99 overflow err", forth_err_flag());
-    chk("EE 99 X kept", X(), 7, 0); chk("EE 99 Y kept", Y(), 0, 0);
-    chk_true("EE 99 input cleared", !forth_input_active());
+    chk_true("EE 99 no error", !forth_err_flag());
+    chk("EE 99 value", X(), "1e99"); chk("EE 99 Y kept", Y(), "7");
     R(); D("1"); P0(1); D("129"); P0(18);
     chk_true("EE 129 no error", !forth_err_flag());
-    chk("EE third digit ignored", X(), 1e12f, 1e6f);
+    chk("EE third digit ignored", X(), "1e12");
+    R(); D("9.99999999"); P0(1); D("99"); P0(18);
+    chk_true("9.99..e99 no error", !forth_err_flag()); chk("max value", X(), "9.99999999e99");
     R(); D("7"); P0(18);
-    D("1"); P0(1); D("38"); P0(18);
-    chk_true("EE 38 no error", !forth_err_flag());
-    chk("EE 38 value", X(), 1e38f, 1e32f);
-    R(); D("12"); P0(3); P0(18); chk("12 DEL -> 1", X(), 1, 0);
+    D("999999999"); P0(1); D("99"); P0(18);          /* 9.99999999e107 → 溢出 */
+    chk_true("EE 99 overflow err", forth_err_flag());
+    chk("overflow X kept", X(), "7"); chk("overflow Y kept", Y(), "0");
+    chk_true("overflow input cleared", !forth_input_active());
+    R(); D("7"); P0(18);
+    D("123456789"); D("5"); P0(18); chk("10th digit ignored", X(), "123456789");
+    R(); D("123456789"); D("9"); D("9"); D("9"); P0(18); chk("11th+ digits ignored", X(), "123456789");
+    R(); D("0.000000000001"); P0(18); chk("tiny input", X(), "1e-12");
+    R(); D("1"); P0(1); D("99"); P0(2); P0(18);          /* 1 EE 99 CHS(指数取负) */
+    chk("1e-99", X(), "1e-99");
+    R(); D("1"); P0(1); D("99"); P0(2); P0(18); P0(2);   /* CHS 作用于 X */
+    chk("-1e-99 chs", X(), "-1e-99");
+    R(); D("0.0000000000001"); P0(1); D("99"); P0(2); P0(18);   /* 1e-13 × 10^-99 = 1e-112 → 下溢 */
+    chk_true("underflow no err", !forth_err_flag()); chk("underflow zero", X(), "0");
+    R(); D("12"); P0(3); P0(18); chk("12 DEL -> 1", X(), "1");
     R(); D("12"); P1(3); chk_true("C clears input", !forth_input_active());
-    R(); D("5"); P0(2); P0(18); chk("CHS input", X(), -5, 0);
-    R(); D("5"); P0(18); P0(2); chk("CHS no input", X(), -5, 0);
+    R(); D("5"); P0(2); P0(18); chk("CHS input", X(), "-5");
+    R(); D("5"); P0(18); P0(2); chk("CHS no input", X(), "-5");
+    R(); D("5"); P0(18); P0(2); P0(2); chk("CHS twice", X(), "5");
+    R(); D("0"); P0(18); P0(2); chk("CHS zero canonical", X(), "0");
+    /* 13 位指数限制：前导 0 过多时蜂鸣但不改值 */
+    R(); D("0.0000000000000000000000012345"); P0(18); chk("leading zeros kept", X(), "1.2345e-24");
 
     /* Page 0 四则与栈 */
-    R(); D("2"); P0(18); D("3"); P0(19); chk("2 Enter 3 +", X(), 5, 0);
-    R(); D("2"); P0(18); D("3"); P0(15); chk("2 Enter 3 -", X(), -1, 0);
-    R(); D("2"); P0(18); D("3"); P0(11); chk("2 Enter 3 x", X(), 6, 0);
-    R(); D("6"); P0(18); D("3"); P0(7);  chk("6 Enter 3 /", X(), 2, 0);
-    R(); D("5"); P0(18); P0(18); chk("Enter dup X", X(), 5, 0); chk("Enter dup Y", Y(), 5, 0);
-    R(); D("5"); P0(18); D("0"); P0(7); chk_true("div0 err", forth_err_flag()); chk("div0 X kept", X(), 5, 0);
+    R(); D("2"); P0(18); D("3"); P0(19); chk("2 Enter 3 +", X(), "5");
+    R(); D("2"); P0(18); D("3"); P0(15); chk("2 Enter 3 -", X(), "-1");
+    R(); D("2"); P0(18); D("3"); P0(11); chk("2 Enter 3 x", X(), "6");
+    R(); D("6"); P0(18); D("3"); P0(7);  chk("6 Enter 3 /", X(), "2");
+    R(); D("1"); P0(18); D("3"); P0(7);  chk("1/3", X(), "0.333333333");
+    R(); D("2"); P0(18); D("3"); P0(7);  chk("2/3 ties away", X(), "0.666666667");
+    R(); D("123456789"); P0(18); D("1"); P0(19); chk("9-digit add", X(), "123456790");
+    R(); D("123456789"); P0(18); D("9"); P0(11); chk("9-digit mul", X(), "1.11111110e9");   /* 1111111101 → 9 位 */
+    R(); D("1e60"); P0(18); D("1e60"); P0(11);                       /* 1e120 溢出，X 保持 */
+    chk_true("1e120 overflow", forth_err_flag()); chk("1e120 X kept", X(), "1e60");
+    R(); D("5"); P0(18); P0(18); chk("Enter dup X", X(), "5"); chk("Enter dup Y", Y(), "5");
+    R(); D("5"); P0(18); D("0"); P0(7); chk_true("div0 err", forth_err_flag()); chk("div0 X kept", X(), "5");
     R(); D("2"); P0(19); chk_true("no err on +", !forth_err_flag());
+    R(); D("9.99999999e99"); P0(18); D("9.99999999e99"); P0(19); chk_true("max+max overflow", forth_err_flag());
+    chk("max+max X kept", X(), "9.99999999e99"); chk("max+max Y kept", Y(), "9.99999999e99");
+    R(); D("1e-99"); P0(18); D("1e-99"); P0(7); chk("min/min", X(), "1");
+    R(); D("1e-99"); P0(18); D("1e99"); P0(7); chk("underflow to 0", X(), "0");
+    R(); D("-7"); P0(18); D("0"); P0(19); chk("-7 + 0 keeps sign", X(), "-7");
 
     /* Page 1 函数 */
-    R(); D("30"); P1(4); chk("SIN 30 DEG", X(), 0.5f, 1e-6f);
-    R(); D("60"); P1(5); chk("COS 60 DEG", X(), 0.5f, 1e-6f);
-    R(); D("16"); P1(16); chk("SQRT 16", X(), 4, 1e-5f);
-    R(); D("2"); P0(18); D("3"); P1(15); chk("2^3", X(), 8, 1e-5f);
-    R(); D("27"); P0(18); D("3"); P1(19); chk("27^(1/3)", X(), 3, 1e-5f);
-    R(); D("8"); P0(18); D("3"); P1(19); chk("-8 cbrt path (8)", X(), 2, 1e-5f);
-    P1(1); chk("pi", X(), 3.14159265f, 1e-6f);
-    P1(2); chk("e", X(), 2.71828183f, 1e-6f);
-    R(); D("100"); P1(18); chk("LOG 100", X(), 2, 1e-5f);
-    R(); D("2"); P1(13); chk("EXP 2", X(), 7.389056f, 1e-4f);
-    R(); D("2"); P1(14); chk("10^2", X(), 100, 1e-4f);
-    R(); D("4"); P1(12); chk("4^2", X(), 16, 1e-5f);
-    R(); D("4"); P1(11); chk("1/4", X(), 0.25f, 1e-6f);
-    R(); D("0"); P1(11); chk_true("1/0 err", forth_err_flag()); chk("1/0 X kept", X(), 0, 0);
-    R(); D("2"); P1(8); chk_true("ASIN 2 domain err", forth_err_flag()); chk("ASIN err X kept", X(), 2, 0);
-    R(); D("0.5"); P1(8); chk("ASIN 0.5", X(), 30, 1e-4f);
+    R(); D("30"); P1(4); chk("SIN 30 DEG", X(), "0.5");
+    R(); D("90"); P1(5); chk("COS 90 DEG", X(), "0");
+    R(); D("60"); P1(5); chk("COS 60 DEG", X(), "0.5");
+    R(); D("45"); P1(6); chk("TAN 45 DEG", X(), "1");
+    R(); D("89.9999999"); P1(6); chk_rel("TAN 89.9999999", X(), 1 / tan(1e-7 * M_PI / 180), 1e-9);
+    R(); D("90"); P1(6); chk_true("TAN 90 err", forth_err_flag()); chk("TAN 90 X kept", X(), "90");
+    R(); D("16"); P1(16); chk("SQRT 16", X(), "4");
+    R(); D("2"); P1(16); chk_rel("SQRT 2", X(), sqrt(2), 5e-9);
+    R(); D("-4"); P1(16); chk_true("SQRT -4 err", forth_err_flag()); chk("SQRT -4 X kept", X(), "-4");
+    R(); D("2"); P0(18); D("3"); P1(15); chk("2^3", X(), "8");
+    R(); D("27"); P0(18); D("3"); P1(19); chk("27^(1/3)", X(), "3");
+    R(); D("8"); P0(18); D("3"); P1(19); chk("8 cbrt", X(), "2");
+    R(); D("-8"); P0(18); D("3"); P1(19); chk("-8 cbrt", X(), "-2");
+    R(); D("-8"); P0(18); D("2"); P1(19); chk_true("root -8,2 err", forth_err_flag()); chk("root -8,2 X kept", X(), "-8");   /* 域检查在入栈前，输入被清除 */
+    R(); D("8"); P0(18); D("0"); P1(19); chk_true("root 8,0 err", forth_err_flag());
+    R(); D("-2"); P0(18); D("0.5"); P1(15); chk_true("(-2)^0.5 err", forth_err_flag()); chk("(-2)^0.5 X kept", X(), "-2");
+    R(); D("-2"); P0(18); D("3"); P1(15); chk("(-2)^3", X(), "-8");
+    R(); D("-2"); P0(18); D("-3"); P1(15); chk("(-2)^-3", X(), "-0.125");
+    R(); D("0"); P0(18); D("0"); P1(15); chk("0^0", X(), "1");
+    R(); D("0"); P0(18); D("-1"); P1(15); chk_true("0^-1 err", forth_err_flag());
+    R(); D("10"); P0(18); D("100"); P1(15); chk_true("10^100 overflow", forth_err_flag()); chk("10^100 X kept", X(), "100");
+    R(); D("2"); P0(18); D("100"); P1(15); chk("2^100", X(), "1.26765060e30");
+    P1(1); chk("pi", X(), "3.14159265359");
+    P1(2); chk("e", X(), "2.71828183");
+    R(); D("100"); P1(18); chk("LOG 100", X(), "2");
+    R(); D("2"); P1(18); chk_rel("LOG 2", X(), log10(2.0), 5e-9);
+    R(); D("1e99"); P1(18); chk("LOG 1e99", X(), "99");
+    R(); D("2"); P1(13); chk_rel("EXP 2", X(), exp(2), 5e-9);
+    R(); D("1"); P1(13); chk_rel("EXP 1", X(), exp(1), 5e-9);
+    R(); D("2"); P1(14); chk("10^2", X(), "100");
+    R(); D("2"); P1(14); P1(18); chk("LOG 10^2 = 2", X(), "2");
+    R(); D("4"); P1(12); chk("4^2", X(), "16");
+    R(); D("4"); P1(11); chk("1/4", X(), "0.25");
+    R(); D("3"); P1(11); chk("1/3", X(), "0.333333333");
+    R(); D("0"); P1(11); chk_true("1/0 err", forth_err_flag()); chk("1/0 X kept", X(), "0");
+    R(); D("2"); P1(8); chk_true("ASIN 2 domain err", forth_err_flag()); chk("ASIN err X kept", X(), "2");
+    R(); D("0.5"); P1(8); chk("ASIN 0.5", X(), "30");
+    R(); D("1"); P1(8); chk("ASIN 1", X(), "90");
+    R(); D("-1"); P1(9); chk("ACOS -1", X(), "180");
+    R(); D("0.5"); P1(9); chk_rel("ACOS 0.5", X(), acos(0.5) * 180 / M_PI, 5e-9);
+    R(); D("1"); P1(10); chk("ATAN 1", X(), "45");
+    R(); D("1e99"); P1(10); chk("ATAN 1e99", X(), "90");
+    R(); D("1e-99"); P1(10); chk("ATAN 1e-99", X(), "5.72957795e-98");
     R(); D("1"); P1(7); chk_true("DRG -> RAD", math_get_angle() == ANG_RAD);
-    P0(18); D("1.5708"); P1(4); chk("SIN(pi/2) RAD", X(), 1, 1e-3f);
+    P0(18); D("1.57079632679"); P1(4); chk("SIN(pi/2-) RAD", X(), "1");
+    P1(7); chk_true("DRG -> GRAD", math_get_angle() == ANG_GRAD);
+    D("100"); P1(4); chk("SIN 100 gon", X(), "1");
+    P1(7); chk_true("DRG -> DEG", math_get_angle() == ANG_DEG);
 
     /* Page 2 栈操作 */
-    R(); D("1"); P0(18); D("2"); P2(1); chk("SWAP X", X(), 1, 0); chk("SWAP Y", Y(), 2, 0);
+    R(); D("1"); P0(18); D("2"); P2(1); chk("SWAP X", X(), "1"); chk("SWAP Y", Y(), "2");
     R(); D("1"); P0(18); D("2"); P0(18); D("3"); P0(18); D("4"); P2(6);
-    chk("DROP keeps T", X(), 3, 0); chk("DROP keeps T Y", Y(), 2, 0);
-    chk("DROP keeps T Z", Z(), 1, 0); chk("DROP keeps T T", T(), 1, 0);
+    chk("DROP keeps T", X(), "3"); chk("DROP keeps T Y", Y(), "2");
+    chk("DROP keeps T Z", Z(), "1"); chk("DROP keeps T T", T(), "1");
     R(); D("1"); P0(18); D("2"); P0(18); D("3"); P0(18); D("4"); P2(7);
-    chk("ROLL X", X(), 3, 0); chk("ROLL Y", Y(), 2, 0); chk("ROLL Z", Z(), 1, 0); chk("ROLL T", T(), 4, 0);
-    R(); D("5"); P0(18); D("6"); P0(18); D("3"); P2(4); chk("CLX X", X(), 0, 0); chk("CLX Y", Y(), 5, 0);
-    R(); D("5"); P0(18); D("3"); P2(5); chk("CLST X", X(), 0, 0); chk("CLST Y", Y(), 0, 0);
-    R(); D("3.75"); P2(2); chk("INT 3.75", X(), 3, 0);
-    R(); D("3.75"); P2(3); chk("FRAC 3.75 (S4 short press)", X(), 0.75f, 1e-6f);
-    R(); D("5"); P0(2); P2(16); chk("ABS -5", X(), 5, 0);
-    R(); D("5"); P2(17); chk("5!", X(), 120, 0);
-    R(); D("35"); P2(17); chk_true("35! overflow err", forth_err_flag());
-    R(); D("256"); P2(17); chk_true("256! overflow err (uint8_t 回归)", forth_err_flag());
+    chk("ROLL X", X(), "3"); chk("ROLL Y", Y(), "2"); chk("ROLL Z", Z(), "1"); chk("ROLL T", T(), "4");
+    R(); D("5"); P0(18); D("6"); P0(18); D("3"); P2(4); chk("CLX X", X(), "0"); chk("CLX Y", Y(), "5");
+    R(); D("5"); P0(18); D("3"); P2(5); chk("CLST X", X(), "0"); chk("CLST Y", Y(), "0");
+    R(); D("3.75"); P2(2); chk("INT 3.75", X(), "3");
+    R(); D("-3.75"); P2(2); chk("INT -3.75", X(), "-3");
+    R(); D("1e50"); D("7"); P2(2); chk("INT 1e50", X(), "1e50");
+    R(); D("0.5"); P2(2); chk("INT 0.5", X(), "0");
+    R(); D("3.75"); P2(3); chk("FRAC 3.75 (S4 short press)", X(), "0.75");
+    R(); D("-3.75"); P2(3); chk("FRAC -3.75", X(), "-0.75");
+    R(); D("1e50"); P2(3); chk("FRAC 1e50", X(), "0");
+    R(); D("-5"); P0(2); P2(16); chk("ABS -5", X(), "5");
+    R(); D("5"); P2(17); chk("5!", X(), "120");
+    R(); D("20"); P2(17); chk("20!", X(), "2.43290201e18");
+    R(); D("35"); P2(17); chk("35!", X(), "1.03331480e40");
+    R(); D("69"); P2(17); chk("69!", X(), "1.71122452e98");
+    R(); D("70"); P2(17); chk_true("70! overflow err", forth_err_flag()); chk("70! X kept", X(), "70");
+    R(); D("256"); P2(17); chk_true("256! overflow err", forth_err_flag());
+    R(); D("2.5"); P2(17); chk_true("2.5! domain err", forth_err_flag()); chk("2.5! X kept", X(), "2.5");
+    R(); D("-1"); P2(17); chk_true("-1! domain err", forth_err_flag());
 
     /* 单存储器：S9 STO / S10 MR / S11 MC */
-    R(); chk("M power-on zero", forth_memory(), 0, 0);
-    D("5"); P2(8); chk("STO commits input", X(), 5, 0);
+    R(); chk("M power-on zero", forth_memory(), "0");
+    D("5"); P2(8); chk("STO commits input", X(), "5");
     chk_true("STO clears input", !forth_input_active());
-    chk("STO stores X", forth_memory(), 5, 0); chk("STO keeps X", X(), 5, 0);
-    P2(9); chk("MR replaces X", X(), 5, 0); chk("MR keeps Y", Y(), 0, 0);
-    D("99"); P2(9); chk("MR discards input", X(), 5, 0);
-    D("7"); P2(10); chk("MC leaves stack", X(), 5, 0);
-    chk("MC clears M", forth_memory(), 0, 0); P2(9); chk("MR reads cleared M", X(), 0, 0);
+    chk("STO stores X", forth_memory(), "5"); chk("STO keeps X", X(), "5");
+    P2(9); chk("MR replaces X", X(), "5"); chk("MR keeps Y", Y(), "0");
+    D("99"); P2(9); chk("MR discards input", X(), "5");
+    D("7"); P2(10); chk("MC leaves stack", X(), "5");
+    chk("MC clears M", forth_memory(), "0"); P2(9); chk("MR reads cleared M", X(), "0");
     R(); D("2"); P0(18); D("3"); P0(18); D("4"); P0(18); D("5");
-    P2(8); chk("STO input X", X(), 5, 0); chk("STO input Y", Y(), 4, 0);
-    chk("STO input Z", Z(), 3, 0); chk("STO input T", T(), 2, 0);
-    P2(9); D("8"); P2(9); chk("MR replaces X keeps Y", X(), 5, 0);
-    chk("MR replaces X keeps Z", Z(), 3, 0); chk("MR replaces X keeps T", T(), 2, 0);
-    R(); D("1"); P0(1); D("99"); P2(8);
+    P2(8); chk("STO input X", X(), "5"); chk("STO input Y", Y(), "4");
+    chk("STO input Z", Z(), "3"); chk("STO input T", T(), "2");
+    P2(9); D("8"); P2(9); chk("MR replaces X keeps Y", X(), "5");
+    chk("MR replaces X keeps Z", Z(), "3"); chk("MR replaces X keeps T", T(), "2");
+    R(); D("9.99999999e99"); P2(8); D("1e99"); P2(8);
+    chk_true("STO big ok", !forth_err_flag()); chk("STO big M", forth_memory(), "1e99");
+    R(); D("9"); P2(8); D("999999999"); P0(1); D("99"); P2(8);
     chk_true("STO overflow err", forth_err_flag());
-    chk("STO overflow M unchanged", forth_memory(), 0, 0);
+    chk("STO overflow M unchanged", forth_memory(), "9");
     chk_true("STO overflow input cleared", !forth_input_active());
-    R(); D("9"); P2(8); D("1"); P0(1); D("99"); P2(8);
-    chk_true("STO overflow keeps old M", forth_err_flag());
-    chk("STO overflow old M", forth_memory(), 9, 0);
-    /* 预留键只蜂鸣，不改变栈（直接调用 page 2，不依赖 main 的 Fn 状态） */
+    /* 预留键只蜂鸣，不改变栈 */
     R(); D("7"); P0(18); D("8"); P0(18);
-    P2(11); chk("reserved S12 keeps X", X(), 8, 0); chk("reserved S12 keeps Y", Y(), 7, 0);
-    P2(15); chk("reserved S16 keeps X", X(), 8, 0); chk("reserved S16 keeps Y", Y(), 7, 0);
-    P2(18); chk("reserved S19 keeps X", X(), 8, 0); chk("reserved S19 keeps Y", Y(), 7, 0);
-    P2(19); chk("reserved S20 keeps X", X(), 8, 0); chk("reserved S20 keeps Y", Y(), 7, 0);
+    P2(11); chk("reserved S12 keeps X", X(), "8"); chk("reserved S12 keeps Y", Y(), "7");
+    P2(15); chk("reserved S16 keeps X", X(), "8"); chk("reserved S16 keeps Y", Y(), "7");
+    P2(18); chk("reserved S19 keeps X", X(), "8"); chk("reserved S19 keeps Y", Y(), "7");
+    P2(19); chk("reserved S20 keeps X", X(), "8"); chk("reserved S20 keeps Y", Y(), "7");
 
     /* ---- 组合词条精度扫掠：sin/acos/log10/10^x 全部经 Forth 词条 ---- */
-    { double d; float x;
-      R(); for (d = -720; d <= 720; d += 30) { x = press_num(d, 4); chk_rel("sin DEG", X(), sin((double)x * M_PI / 180), 1e-5); }
-      R(); for (d = -720; d <= 720; d += 30) { x = press_num(d, 5); chk_rel("cos DEG", X(), cos((double)x * M_PI / 180), 1e-5); }
-      R(); for (d = -720; d <= 720; d += 30) { if (fmod(fabs(d), 180.0) == 90.0) continue; x = press_num(d, 6); chk_rel("tan DEG", X(), tan((double)x * M_PI / 180), 1e-4); }
-      R(); for (d = -1; d <= 1.001; d += 0.1) { x = press_num(d, 9); chk_rel("acos DEG", X(), acos((double)x) * 180 / M_PI, 1e-4); }
+    { double d; char s[32]; long double x;
+      R(); for (d = -720; d <= 720; d += 30) { snprintf(s, sizeof s, "%.10Lf", (long double)d); D(s); x = strtold(s, NULL); P1(4); chk_rel("sin DEG", X(), sin((double)x * M_PI / 180), 5e-9); }
+      R(); for (d = -720; d <= 720; d += 30) { snprintf(s, sizeof s, "%.10Lf", (long double)d); D(s); x = strtold(s, NULL); P1(5); chk_rel("cos DEG", X(), cos((double)x * M_PI / 180), 5e-9); }
+      R(); for (d = -720; d <= 720; d += 30) { if (fmod(fabs(d), 180.0) == 90) continue; snprintf(s, sizeof s, "%.10Lf", (long double)d); D(s); x = strtold(s, NULL); P1(6); chk_rel("tan DEG", X(), tan((double)x * M_PI / 180), 5e-9); }
+      R(); for (d = -1; d <= 1.001; d += 0.1) { snprintf(s, sizeof s, "%.10Lf", (long double)d); D(s); x = strtold(s, NULL); P1(9); chk_rel("acos DEG", X(), acos((double)x) * 180 / M_PI, 5e-9); }
       R(); P1(7); /* -> RAD */
-      for (d = -12.5; d <= 12.5; d += 0.5) { x = press_num(d, 4); chk_rel("sin RAD", X(), sin((double)x), 1e-5); }
-      for (d = -12.5; d <= 12.5; d += 0.5) { x = press_num(d, 5); chk_rel("cos RAD", X(), cos((double)x), 1e-5); }
+      for (d = -12.5; d <= 12.5; d += 0.5) { snprintf(s, sizeof s, "%.10Lf", (long double)d); D(s); x = strtold(s, NULL); P1(4); chk_rel("sin RAD", X(), sin((double)x), 5e-9); }
+      for (d = -12.5; d <= 12.5; d += 0.5) { snprintf(s, sizeof s, "%.10Lf", (long double)d); D(s); x = strtold(s, NULL); P1(5); chk_rel("cos RAD", X(), cos((double)x), 5e-9); }
       P1(7); /* -> GRAD */
-      for (d = -400; d <= 400; d += 40) { x = press_num(d, 4); chk_rel("sin GRAD", X(), sin((double)x * M_PI / 200), 1e-5); }
-      R(); for (d = -3; d <= 3; d += 0.5) { x = press_num(d, 14); chk_rel("10^x", X(), pow(10, (double)x), 1e-4); }
+      for (d = -400; d <= 400; d += 40) { snprintf(s, sizeof s, "%.10Lf", (long double)d); D(s); x = strtold(s, NULL); P1(4); chk_rel("sin GRAD", X(), sin((double)x * M_PI / 200), 5e-9); }
+      P1(7);
+      R(); for (d = -3; d <= 3; d += 0.5) { snprintf(s, sizeof s, "%.10Lf", (long double)d); D(s); x = strtold(s, NULL); P1(14); chk_rel("10^x", X(), pow(10, (double)x), 5e-9); }
     }
     /* LOG 固定值：输入 1 EE ±|k| = 10^k，LOG 应得 k */
-    { int k; char eb[4]; for (k = -3; k <= 6; k++) {
+    { int k; char eb[4]; for (k = -99; k <= 99; k += 7) {
         R(); D("1"); P0(1); if (k < 0) P0(2);
         snprintf(eb, sizeof eb, "%d", k < 0 ? -k : k); D(eb);
-        P1(18); chk_rel("LOG 10^k", X(), k, 1e-4);
+        P1(18); { char w[16]; snprintf(w, sizeof w, "%d", k); chk("LOG 10^k", X(), w); }
     } }
+    /* 大角度：3600000° 与 1e12 rad */
+    R(); D("3600000"); P1(4); chk("sin 3600000", X(), "0");           /* 精确十进制输入：3600000 mod 360 = 0 */
+    R(); D("1000000"); P1(5); chk_rel("cos 1e6 deg", X(), cos(1e6 * M_PI / 180), 5e-9);
+    R(); D("1e20"); P1(4); tv = X(); chk_true("sin 1e20 bounded", !forth_err_flag() && L(&tv) <= 1 && L(&tv) >= -1);
 
-    /* ---- 随机数（设计 04）：SEED 42 后序列与 Python 参考 xorshift32 一致 ---- */
-    { float seq[5] = { 0.0280153155f, 0.42393154f, 0.22586536f, 0.041792631f, 0.69456774f };
-      int i; float lo, hi;
-      R(); D("42"); P2(14); chk("SEED consumes X", X(), 0, 0); chk_true("SEED no err", !forth_err_flag());
-      for (i = 0; i < 5; i++) { P2(12); chk("SEED 42 RND seq", X(), seq[i], 1e-7f); }
-      R(); D("42"); P0(18); P2(14); P2(12); chk("SEED via Enter RND", X(), seq[0], 1e-7f);
-      R(); D("43"); P2(14); P2(12); chk_true("SEED 43 differs", X() != seq[0]);
-      R(); D("7"); P0(18); D("8"); P0(18); P2(12); chk("RND pushes (Y=old X)", Y(), 8, 0); chk("RND pushes (Z=old Y)", Z(), 7, 0);
-      R(); lo = 1.0f; hi = 0.0f;
-      for (i = 0; i < 2000; i++) { P2(12); count++; if (!(X() >= 0.0f && X() < 1.0f)) { printf("  FAIL RND range %.9g\n", (double)X()); fails++; break; } if (X() < lo) lo = X(); if (X() > hi) hi = X(); }
-      chk_true("RND spread", lo < 0.1f && hi > 0.9f);
-      /* 无 RNDI：整数区间用 RND 组合，[lo,hi] = INT(lo + (hi−lo+1)·u)；
-         SEED 42 后首个 u=0.0280153，6·u+1=1.168 → INT 得 1 */
-      R(); D("42"); P2(14); P2(12); D("6"); P0(11); D("1"); P0(19); P2(2); chk("RND recipe [1,6]", X(), 1, 0);
-      /* RNDI（线程码 w_rndi）：SEED 42 后 [1,6] 序列 1,3,2,1,5,4；
-         栈效果同二元运算：(结果, 旧 Z, 旧 T, 旧 T)，Z/T 保留 */
-      { int want[6] = { 1, 3, 2, 1, 5, 4 };
+    /* ---- 随机数（设计 04 / 06）：SEED 42 后序列与 tools/host-tests/rnd_model.py 一致 ---- */
+    { const char *seq[6] = { "0.373658274", "0.990209013", "0.436819748", "0.676976292", "0.544292968", "0.547592748" };
+
+      int i; bcd_t lo, hi;
+      R(); D("42"); P2(14); chk("SEED consumes X", X(), "0"); chk_true("SEED no err", !forth_err_flag());
+      for (i = 0; i < 6; i++) { P2(12); chk("SEED 42 RND seq", X(), seq[i]); }
+      R(); D("42"); P0(18); P2(14); P2(12); chk("SEED via Enter RND", X(), seq[0]);
+      R(); D("43"); P2(14); P2(12); tv = X(); { bcd_t w = B(seq[0]); chk_true("SEED 43 differs", memcmp(&tv, &w, sizeof(bcd_t)) != 0); }
+      R(); D("-42"); P2(14); P2(12); tv = X(); { bcd_t w = B(seq[0]); chk_true("SEED -42 differs", memcmp(&tv, &w, sizeof(bcd_t)) != 0); }
+      R(); D("7"); P0(18); D("8"); P0(18); P2(12); chk("RND pushes (Y=old X)", Y(), "8"); chk("RND pushes (Z=old Y)", Z(), "7");
+      R(); lo = B("1"); hi = B("0");
+      for (i = 0; i < 2000; i++) { P2(12); tv = X(); count++; if (!(L(&tv) >= 0.0 && L(&tv) < 1.0)) { printf("  FAIL RND range "); print_b(&tv); printf("\n"); fails++; break; } if (L(&tv) < L(&lo)) lo = tv; if (L(&tv) > L(&hi)) hi = tv; }
+      chk_true("RND spread", L(&lo) < 0.01L && L(&hi) > 0.99L);
+      /* RNDI（线程码 w_rndi）：SEED 42 后 [1,6] 序列；栈效果同二元运算：(结果, 旧 Z, 旧 T, 旧 T) */
+      { int want[6] = { 3, 6, 3, 5, 4, 4 };
         R(); D("42"); P2(14);
-        for (i = 0; i < 6; i++) { D("1"); P0(18); D("6"); P2(13); chk("RNDI [1,6] seq", X(), want[i], 0); }
+        for (i = 0; i < 6; i++) { D("1"); P0(18); D("6"); P2(13); { char w[8]; snprintf(w, sizeof w, "%d", want[i]); chk("RNDI [1,6] seq", X(), w); } }
       }
       R(); D("7"); P0(18); D("8"); P0(18); D("1"); P0(18); D("42"); P2(14);
-      D("6"); P2(13); chk("RNDI preserves Z", Y(), 8, 0); chk("RNDI preserves T", Z(), 7, 0); chk("RNDI T dup", T(), 7, 0); chk("RNDI result", X(), 1, 0);
-      /* RNDI 中间环节溢出（hi−lo=6e38→Inf）：forth_run 出错即停、栈恢复不变 */
+      D("3"); P2(13); chk("RNDI preserves Z", Y(), "8"); chk("RNDI preserves T", Z(), "7"); chk("RNDI T dup", T(), "7"); chk("RNDI result", X(), "2");   /* 闭区间 [1,3]：INT(1 + 3·u) = INT(2.121) = 2 */
+      /* RNDI 中间环节溢出（hi−lo ≥ 1e100）：forth_run 出错即停、栈恢复不变 */
       R(); D("7"); P0(18); D("8"); P0(18);
-      D("3"); P0(2); P0(1); D("38"); P0(18);           /* lo = -3e38（CHS 须在 EE 前） */
-      D("3"); P0(1); D("38"); P0(18);                   /* hi =  3e38 */
+      D("-5"); P0(1); D("99"); P0(18);           /* lo = -5e99 */
+      D("6"); P0(1); D("99"); P0(18);            /* hi =  6e99 → hi−lo = 1.1e100 溢出 */
       P2(13);
       chk_true("RNDI overflow err", forth_err_flag());
-      chk("RNDI err X restored", X(), 3e38f, 1e32f); chk("RNDI err Y restored", Y(), -3e38f, 1e32f);
-      chk("RNDI err Z restored", Z(), 8, 0); chk("RNDI err T restored", T(), 7, 0);
+      chk("RNDI err X restored", X(), "6e99"); chk("RNDI err Y restored", Y(), "-5e99");
+      chk("RNDI err Z restored", Z(), "8"); chk("RNDI err T restored", T(), "7");
       /* SEED 不校验：非整数、0、大数均可，同值重播确定 */
-      { float a, b;
+      { bcd_t a, b;
         R(); D("2.5"); P2(14); P2(12); a = X();
         R(); D("2.5"); P2(14); P2(12); b = X();
-        chk("SEED 2.5 reseed", b, a, 0); chk_true("SEED 2.5 no err", !forth_err_flag());
+        chk("SEED 2.5 reseed", b, "0.969033661"); chk("SEED 2.5 reseed 2", a, "0.969033661");
         R(); D("0"); P2(14); P2(12); a = X();
-        R(); D("0"); P2(14); P2(12); chk("SEED 0 reseed (fallback)", X(), a, 0);
-        R(); D("1"); P0(1); D("8"); P2(14); P2(12); chk_true("SEED 1e8 ok", !forth_err_flag() && X() >= 0.0f && X() < 1.0f);
+        R(); D("0"); P2(14); P2(12); b = X();
+        chk_true("SEED 0 reseed (fallback)", memcmp(&a, &b, sizeof a) == 0);
+        R(); D("1"); P0(1); D("99"); P2(14); P2(12); tv = X(); chk_true("SEED 1e99 ok", !forth_err_flag() && L(&tv) >= 0.0L && L(&tv) < 1.0L);
       }
     }
 
     /* 输入溢出：COMMIT 不入栈，组合词条后续 CFA 停止 */
     R(); D("7"); P0(18); D("8"); P0(18);
-    D("1"); P0(1); D("99"); P2(13); /* RNDI */
+    D("999999999"); P0(1); D("99"); P2(13); /* RNDI */
     chk_true("RNDI input overflow err", forth_err_flag());
-    chk("RNDI input overflow X kept", X(), 8, 0);
-    chk("RNDI input overflow Y kept", Y(), 7, 0);
-    chk("RNDI input overflow Z kept", Z(), 0, 0);
+    chk("RNDI input overflow X kept", X(), "8");
+    chk("RNDI input overflow Y kept", Y(), "7");
+    chk("RNDI input overflow Z kept", Z(), "0");
     /* 直接原语后的计算也必须停止：INT 不得继续改写 X */
-    R(); D("7"); P0(18); D("1"); P0(1); D("99"); P2(2);
+    R(); D("7"); P0(18); D("999999999"); P0(1); D("99"); P2(2);
     chk_true("INT input overflow err", forth_err_flag());
-    chk("INT input overflow X kept", X(), 7, 0);
-    /* x^y/root 的预检查须把非有限输入识别为溢出，而非域错误 */
-    R(); D("2"); P0(18); D("1"); P0(1); D("99"); P1(15);
+    chk("INT input overflow X kept", X(), "7");
+    /* x^y/root 的预检查须把溢出输入识别为溢出，而非域错误 */
+    R(); D("2"); P0(18); D("999999999"); P0(1); D("99"); P1(15);
     chk_true("POW input overflow err", forth_err_flag());
-    chk("POW input overflow X kept", X(), 2, 0);
-    /* 下溢为 0 是有限 float，不属于本次非有限值修复范围 */
-    R(); D("7"); P0(18);
-    D("1"); P0(1); P0(2); D("99"); P0(18);
-    chk_true("EE negative underflow no err", !forth_err_flag());
-    chk("EE negative underflow zero", X(), 0, 0);
+    chk("POW input overflow X kept", X(), "2");
+    /* 错误后任意键恢复 */
+    R(); D("1"); P0(18); D("0"); P0(7); chk_true("err set", forth_err_flag()); P0(18); chk_true("err cleared by key", !forth_err_flag());
 
     printf("\n%d checks, %d failures\n", count, fails);
     return fails != 0;

@@ -7,7 +7,8 @@
 基于 STC8G1K17（增强型 8051，17 KB Flash、1 KB XRAM、11.0592 MHz
 内部振荡器）的 RPN 科学计算器固件：TM1638 驱动 8 位数码管 +
 19 键矩阵键盘，另有一个电源键（S4）。三页键盘共 49 个功能，
-全部固件约 15.8 KB，C 语言实现，无操作系统。
+数值为 **9 位有效数字的 BCD 浮点**（范围 ±10⁻⁹⁹ ～ ±10⁹⁹），
+全部固件约 16.1 KB，C 语言实现，无操作系统。
 
 ```text
 3 Enter 5 +        → 8
@@ -31,10 +32,13 @@
   出错时栈保持原状并蜂鸣一次，下一键恢复。
 - **电源自锁**：MCU 经 P3.7 锁存电源，空闲 60 s 自动关机，
   S4 长按关机、短按开机；无源蜂鸣器由固件以约 4 kHz 方波驱动。
+- **9 位 BCD 浮点**：十进制尾数 + 十进制指数（设计 06），输入即尾数、
+  显示即尾数，`EE 99` 不再有换算误差；内部 13 位工作精度
+  （4 位保护位），四则运算正确舍入（ties 远离零），超越函数 ≤ 5 ulp
+  （实测最差 0.62 ulp）。
 - **手写数学核**：SDCC 无默认 libm、随附 8051 数学库又过大，
-  故 `exp`/`ln`/`atan`/`cos`/`tan`/`sqrt`/`pow`/`x!` 全部手写
-  （`src/calc_math.c`），`sin`/`acos`/`log10`/`10^x` 由 Forth
-  词条组合实现以省 Flash；数值精度约 5×10⁻⁶（相对）。
+  故全部运算用 BCD 原语手写（`src/bcd.c` 基础算术、`src/calc_math.c`
+  超越函数），`acos` 仍由 Forth 词条组合；不链接任何 `float` 库。
 
 ## 硬件
 
@@ -108,11 +112,12 @@ Y/Z/T 不变并丢弃当前输入；`MC` 将 M 清零，不影响栈。M 上电�
 错误码：`E-D0`（除零类）、`E-B0`（域错误）、`E-0F`（溢出）。
 错误时栈不变，蜂鸣一次，下一键恢复。
 
-数值使用 IEEE-754 单精度（`float`），7 位有效数字输入、最多 2 位指数。
-有限值最大约 ±3.4×10³⁸。提交输入时若结果为 `Inf`/`NaN`，
-显示 `E-0F` 并保留原栈；过小的非零值下溢为 `0` 属正常 `float` 行为。
-超越函数为手写实现（`src/calc_math.c`），
-精度约 5×10⁻⁶（相对），远低于 4 位显示的分辨率。
+数值使用十进制 BCD 浮点：9 位有效数字（输入第 10 位起被忽略，不设舍入位）、
+十进制指数 ±99（`EE` 两位）。`1 EE 99` 合法，9.99999999×10⁹⁹ 为最大值；
+超出（如 `999999999 EE 99`）显示 `E-0F` 并保留原栈；
+小于 10⁻⁹⁹ 的非零值下溢为 `0`（不报错）。四则运算舍入到 9 位、
+ties 远离零；超越函数在保证区间内相对误差 ≤ 5×10⁻⁹
+（实测最差 0.62 ulp，即 9 位内基本正确舍入），见 `docs/design/06-bcd-math-refactor.md`。
 
 ## 实现架构：最小 Forth + threaded code
 
@@ -126,13 +131,17 @@ Y/Z/T 不变并丢弃当前输入；`MC` 将 M 清零，不影响栈。M 上电�
   + 16 个单原语词条，参数经 `forth_press` 从 `key_bytes[页][键]` 表取出后由 `param` 寄存器传入。
 - **主循环**（`src/main.c`）只负责按键扫描、Fn/S4 长按（切页/全精度预览/关机）
   与空闲关机，其余动作全部是字典词条。
-- 数学核 `src/calc_math.c` 只保留基本核：`exp`/`ln`/`atan`/`sqrt`/`cos`/`tan`
-  与 `pow`/`x!`。`sin`、`acos`、`log10`、`10^x` 全部由 Forth 词条组合实现：
-  `sin(x) = cos(x − π/2)`、`acos(x) = π/2 − asin(x)`、
-  `log10(x) = ln(x)/ln10`、`10^x = exp(x·ln10)`（`cos` 核只做一次归约，
-  `reduce_cos` 折叠到 `[0, π/2]`）。经 `unary_table` 函数表调用。
+- BCD 基础算术 `src/bcd.c`：9 位公开格式 `bcd_t` 与 13 位工作格式 `wbcd_t`，
+  工作寄存器 `t[R0..R3]` + 常数寄存器 `RC`，二元运算用单字节编码
+  `wop(code)` 分派（调用点仅 4 B），常数只经 `wldc(idx)` 装入 `RC`。
+  为省 Flash 全部用 8 位循环/指针与内联 `MUL AB`/`DIV AB`，
+  指数用 int8 饱和运算。
+- 数学核 `src/calc_math.c`：`exp`/`ln`/`sqrt`/`sincos`/`atan`/`pow`/`x!`
+  核心，`log10`/`10^x`/`sin` 等衍生函数在 13 位工作精度下合成
+  （`log10 = ln/ln10`、`10^x = exp(x·ln10)`），`acos(x) = π/2 − asin(x)`
+  仍由 Forth 词条组合。经 `unary_table` 函数表调用。
 
-当前构建（FW_VER 56）：16 947 / 17 408 B Flash，461 B 余量，79 B XRAM。
+当前构建（FW_VER 58）：16 122 / 17 408 B Flash，1 286 B 余量，317 B XRAM。
 
 ## 构建
 
@@ -145,26 +154,32 @@ pio run -t upload      # 通过 stcgal 烧录（需串口，会自动断电重�
 ```
 
 编译选项 `--stack-auto --nogcse` 见 `platformio.ini`；`--stack-auto`
-必须同时传给链接器（`extra_scripts/link_flags.py`），否则浮点库参数读错。
+必须同时传给链接器（`extra_scripts/link_flags.py`）。
+常数表 `src/bcd_consts.h/.c` 由 `tools/gen_consts.py` 生成（`--check` 可校验是否过期）。
 
 ## 主机侧测试
 
-`tools/host-tests/`：数学精度（对照 libm `double`）与 Forth 字典行为
-（输入规则、Page 0/1/2 规范、错误处理）。运行方法见其
-[`README.md`](tools/host-tests/README.md)。
+`tools/host-tests/`：BCD 数学库精度（对照 libm `long double`）、四则运算
+正确舍入验收（Python `decimal`，`check_decimal.py`）、Forth 字典行为
+（输入规则、Page 0/1/2 规范、错误处理、随机数）、显示格式化与 IO 段码。
+一键运行 `tools/host-tests/run.sh`，说明见其 [`README.md`](tools/host-tests/README.md)。
+固件还需通过模拟器回归：`python3 -m unittest discover -s tools/simulator/tests`
+（Python 8051 模拟器运行真实 `firmware.hex`）。
 
 ## 文档与目录结构
 
 | 路径 | 内容 |
 |---|---|
-| `src/` | 固件源码：`main.c`（主循环）、`forth.c`（解释器与字典）、`calc_math.c`（数学核）、`io.c`（TM1638/键盘/电源）、`display_fmt.c`（显示格式化） |
+| `src/` | 固件源码：`main.c`（主循环）、`forth.c`（解释器与字典）、`bcd.c`/`bcd_consts.c`（BCD 基础算术与常数表）、`calc_math.c`（数学核）、`io.c`（TM1638/键盘/电源）、`display_fmt.c`（显示格式化） |
 | `boards/stc8g1k17.json` | PlatformIO 板级定义 |
 | `docs/manual.html` | 使用者手册（单页 HTML） |
 | `docs/HARDWARE.md` | 硬件方案与电路图核对文档 |
-| `docs/design/` | 数值方案、操作集与键盘布局、代码复用评估 |
+| `docs/design/` | 设计文档：01 `float` 数值方案（已被 06 取代）、02 操作集与键盘、03 代码复用评估、04 随机数、05 线程码、06 BCD 浮点重构 |
 | `docs/feature-notes.md` | 功能介绍素材（按键序列示例等） |
 | `docs/keycaps.pdf` | 键帽纸打印文档（生成脚本 `tools/keycaps/`） |
-| `tools/host-tests/` | 主机侧测试 |
+| `tools/host-tests/` | 主机侧测试（`run.sh`） |
+| `tools/gen_consts.py` | BCD 常数表生成器 |
+| `tools/simulator/` | Python 8051 模拟器与回归测试 |
 | `archive/` | 原版固件冻结快照（git 标签 `original-firmware`，仅供参考，请勿修改） |
 
 ## 未实现

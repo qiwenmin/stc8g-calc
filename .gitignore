@@ -6,3 +6,4 @@
 *.swp
 .env
 .pi/
+__pycache__/

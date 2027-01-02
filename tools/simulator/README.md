@@ -45,14 +45,17 @@ python3 -m unittest discover -s tools/simulator/tests -v
 
 ## 已验证行为
 
-- 上电横幅 `b56` → ` 0.000 00`
+- 上电横幅 `b58` → ` 0.000 00`（BCD 版，FW_VER 58，9 位有效数字）
+- 9 位有效数字输入/运算（`123456789 Enter 1 +` → ` 123.5 06`，第 10 位起忽略）、`1 EE 99` 合法、
+  `999999999 EE 99` 溢出、Fn 长按 7 位预览
+- 模拟器以 SDCC 自带的 ucsim 为参考逐指令差分校验（`RL A` 曾被误实现为 `RLC A`，已修复）
 - 数字/小数点输入、Enter 入栈、四则运算（如 1.3 + 2 = 3.300）
 - 大指数输入溢出显示 `E-0F`、保留栈；RNDI 组合词条在错误后停止
 - 指数最多接受两位，第三位及之后的数字被忽略；`1 EE 129` 等同于 `1 EE 12`
 - Fn 页 2 重排为 X↔Y/INT/FRAC、CLX/CLST/DROP/ROLL、STO/MR/MC/—、
   RND/RNDI/SEED/—、ABS/x!/—/—；S4 短按 FRAC、长按关机
 - 单存储器 STO/MR/MC：输入提交、X 替换、清零与溢出保持旧 M
-- 随机数：`SEED 42` 后 `RND` 序列与主机测试一致，`RNDI` 首个结果 1
+- 随机数：`SEED 42` 后 `RND` 序列与主机测试一致，`RNDI [1,3]` 首个结果 2
 - S4 短按 DEL、长按关机、断电后短按上电
 - Timer2 1 ms 中断（`wait_ms`、空闲关机计时）
 - 静态 XRAM 地址从 `.rel`/`.asm` 和 `firmware.map` 推导，测试不写死布局

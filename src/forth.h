@@ -6,6 +6,7 @@
 #include "compat.h"
 #include <stdint.h>
 #include <stdbool.h>
+#include "bcd.h"
 
 /* 最小 Forth 解释器 + threaded code 计算器字典。
    解释器：内循环 forth_run 从 code 空间的代码域（CFA 数组）逐个取
@@ -24,7 +25,7 @@ void forth_preview_full(void);       /* Fn 长按全精度预览 */
 void forth_clear_err(void);
 bool forth_err_flag(void);
 bool forth_input_active(void);
-float forth_stack(uint8_t i);        /* 0=X 1=Y 2=Z 3=T */
-float forth_memory(void);            /* 仅主机测试：读单存储器 M */
+bcd_t forth_stack(uint8_t i);        /* 0=X 1=Y 2=Z 3=T（仅主机测试） */
+bcd_t forth_memory(void);            /* 仅主机测试：读单存储器 M */
 
 void wait_ms(unsigned int ms);       /* 供 main.c 与原语共用 */

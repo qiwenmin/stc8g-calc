@@ -17,6 +17,18 @@ from tools.simulator.hexloader import HexError, load_hex, parse_hex
 from tools.simulator.machine import Machine
 from tools.simulator.tm1638 import TM1638
 
+def bcd_to_float(raw):
+    """公开 BCD 格式 bcd_t（8 B：e, m[0..4], s, pad）→ float，值 = (-1)^s · D · 10^(e-99-8)，
+    D 为 9 位（m[4] 低 nibble 恒 0）。按 9 位有效数字舍入，避免二进制浮点的末位噪声。"""
+    digits = []
+    for byte in raw[1:5]:
+        digits += [byte >> 4, byte & 0x0F]
+    digits.append(raw[5] >> 4)
+    # 直接按十进制串转换，float() 做正确舍入（避免 10.0**n 的二进制误差）
+    v = float("%de%d" % (int("".join(map(str, digits))), raw[0] - 99 - 8))
+    return -v if raw[6] else v
+
+
 HEX_PATH = os.path.join(
     os.path.dirname(__file__), "..", "..", "..",
     ".pio", "build", "STC8G1K17", "firmware.hex")
@@ -79,10 +91,12 @@ def _xram_symbols():
             if line.startswith("\t.area "):
                 in_xseg = line.startswith("\t.area XSEG ")
             elif in_xseg and line.startswith("_") and line.rstrip().endswith(":"):
-                name = line.strip()[:-1]
+                name = line.strip().rstrip(":")      # 全局符号带 "::"，静态符号带 ":"
                 result[name] = address
             elif in_xseg and line.startswith("\t.ds "):
-                address += int(line.split()[1], 16)
+                # SDCC 的 .ds 操作数：带 0x 前缀为十六进制，否则十进制
+                operand = line.split()[1]
+                address += int(operand, 16) if operand.lower().startswith("0x") else int(operand)
     return result
 
 
@@ -176,7 +190,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_boot_banner_then_zero(self):
         m = Machine(HEX_PATH)
         m.run_until_ms(300)
-        self.assertEqual(m.display_text(), "b56     ")
+        self.assertEqual(m.display_text(), "b58     ")
         m.run_until_ms(1500)
         self.assertEqual(m.display_text(), " 0.000 00")
         self.assertTrue(m.powered)
@@ -184,7 +198,7 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_digit_and_decimal_entry(self):
         for k, expect in [(12, " 1      "), (17, " 1.      "), (14, " 1.3     ")]:
             self.m.press(k, hold_ms=120, gap_ms=60)
-            self.m.run_until_ms(self.m.cpu.sim_ms + 150)
+            self.m.run_until_ms(self.m.cpu.sim_ms + 600)
             self.assertEqual(self.m.display_text(), expect)
 
     def test_enter_pushes_value(self):
@@ -194,27 +208,38 @@ class TestMachineEndToEnd(unittest.TestCase):
         self.m.press(18, hold_ms=120, gap_ms=60)  # Enter
         self.m.run_until_ms(self.m.cpu.sim_ms + 200)
         self.assertEqual(self.m.display_text(), " 1.300 00")
-        fstack0 = struct.unpack(
-            "<f", self.m.cpu.xram[_xram_symbols()["_fstack"]:][:4])[0]
-        self.assertAlmostEqual(fstack0, 1.3, places=6)
+        fstack0 = bcd_to_float(self.m.cpu.xram[_xram_symbols()["_fstack"]:][:8])
+        self.assertEqual(fstack0, 1.3)          # BCD 精确
 
     def _stack(self):
         start = _xram_symbols()["_fstack"]
-        return struct.unpack("<4f", self.m.cpu.xram[start:start + 16])
+        return tuple(bcd_to_float(self.m.cpu.xram[start + 8 * i:start + 8 * i + 8]) for i in range(4))
+
+    def _memory(self):
+        addr = _xram_symbols()["_memory"]
+        return bcd_to_float(self.m.cpu.xram[addr:addr + 8])
 
     def test_exponent_accepts_two_digits(self):
         for k in (12, 1, 13, 14, 18):  # 1 EE 23 ENTER
             self._press(k)
-        self.assertAlmostEqual(self._stack()[0], 1e23, delta=1e16)
+        self.assertEqual(self._stack()[0], 1e23)
         for k in (12, 1, 12, 13, 14, 18):  # 1 EE 1234 ENTER，第三、四位忽略
             self._press(k)
-        self.assertAlmostEqual(self._stack()[0], 1e12, delta=1e6)
+        self.assertEqual(self._stack()[0], 1e12)
+
+    def test_input_big_exponent_ok(self):
+        # 1 EE 99 在 BCD 下合法（旧 float 版溢出）
+        for k in (12, 1, 6, 6, 18):  # 1 EE 99 ENTER（'9' 是 key_id 6）
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 1.000 99")
+        self.assertEqual(self._stack()[0], 1e99)
 
     def test_input_overflow_preserves_stack(self):
         for k in (4, 18):  # 7 ENTER
             self._press(k)
         before = self._stack()
-        for k in (12, 1, 5, 5, 18):  # 1 EE 99 ENTER
+        # 999999999 EE 99 → 9.99…×10^107 → E-0F，栈不变（'9' 是 key_id 6）
+        for k in (6, 6, 6, 6, 6, 6, 6, 6, 6, 1, 6, 6, 18):
             self._press(k)
         self.assertEqual(self.m.display_text(), "E-0F    ")
         self.assertEqual(self._stack(), before)
@@ -225,8 +250,8 @@ class TestMachineEndToEnd(unittest.TestCase):
         before = self._stack()
         # RNDI 的第一个 CFA 就是 p_commit；输入溢出后必须停止后续 CFA，
         # forth_press 的 RNDI 快照恢复也应保持原栈。
-        # 1 EE 99，Fn Fn RNDI：两位指数也可能因单精度范围溢出
-        for k in (12, 1, 5, 5, 0, 0, 13):
+        # 999999999 EE 99，Fn Fn RNDI：输入溢出后必须停止后续 CFA
+        for k in (6, 6, 6, 6, 6, 6, 6, 6, 6, 1, 6, 6, 0, 0, 13):
             self._press(k)
         self.assertEqual(self.m.display_text(), "E-0F    ")
         self.assertEqual(self._stack(), before)
@@ -236,22 +261,43 @@ class TestMachineEndToEnd(unittest.TestCase):
         for k in (0, 0, 10, 9, 0, 0, 8, 0, 0, 4, 0, 0, 9, 0, 0, 10, 0, 0, 9):
             self._press(k)
         self.assertEqual(self.m.display_text(), " 0.000 00")
-        memory = _xram_symbols()["_memory"]
-        self.assertEqual(struct.unpack("<f", self.m.cpu.xram[memory:memory + 4])[0], 0.0)
+        self.assertEqual(self._memory(), 0.0)
         for k in (9, 0, 0, 8, 0, 0, 9):
             self._press(k)
         self.assertEqual(self.m.display_text(), " 5.000 00")
 
     def test_memory_input_overflow_preserves_memory(self):
-        memory = _xram_symbols()["_memory"]
         for k in (9, 0, 0, 8):  # 5 STO
             self._press(k)
-        before = struct.unpack("<f", self.m.cpu.xram[memory:memory + 4])[0]
-        for k in (9, 1, 5, 5, 0, 0, 8):  # 5 EE 99 STO
+        before = self._memory()
+        # 999999999 EE 99 STO：输入溢出，M 不变
+        for k in (6, 6, 6, 6, 6, 6, 6, 6, 6, 1, 6, 6, 0, 0, 8):
             self._press(k)
         self.assertEqual(self.m.display_text(), "E-0F    ")
-        after = struct.unpack("<f", self.m.cpu.xram[memory:memory + 4])[0]
-        self.assertEqual(after, before)
+        self.assertEqual(self._memory(), before)
+
+    def test_nine_digit_input_and_arithmetic(self):
+        # 123456789 ENTER 1 + → 123456790（9 位精确）
+        for k in (12, 13, 14, 8, 9, 10, 4, 5, 6, 18):
+            self._press(k)
+        for k in (12, 19):  # 1 +
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 123.5 06")
+        self.assertEqual(self._stack()[0], 123456790.0)
+        # 第 10 位有效数字起被忽略：123456789.1111 → 123456789
+        for k in (12, 13, 14, 8, 9, 10, 4, 5, 6, 17, 12, 12, 12, 12, 18):
+            self._press(k)
+        self.assertEqual(self.m.display_text(), " 123.5 06")
+
+    def test_fn_long_press_preview_seven_digits(self):
+        for k in (12, 17, 8, 18):  # 1.4 ENTER
+            self._press(k)
+        self.m.key_down(0)       # Fn 长按 → 7 位预览
+        self.m.run_until_ms(self.m.cpu.sim_ms + 1000)
+        self.assertEqual(self.m.display_text(), " 1.400000")
+        self.m.key_up(0)
+        self.m.run_until_ms(self.m.cpu.sim_ms + 100)
+        self.assertEqual(self.m.display_text(), " 1.400 00")
 
     def test_new_page2_key_layout(self):
         # S17/S18：ABS/x!；其余预留键仍在
@@ -305,30 +351,34 @@ class TestMachineEndToEnd(unittest.TestCase):
     def test_addition(self):
         for k in (12, 17, 14, 18, 13, 18, 19):  # 1.3 ENTER 2 ENTER +
             self.m.press(k, hold_ms=120, gap_ms=60)
-            self.m.run_until_ms(self.m.cpu.sim_ms + 150)
+            self.m.run_until_ms(self.m.cpu.sim_ms + 600)
         self.assertEqual(self.m.display_text(), " 3.300 00")
 
     def _press(self, k):
+        # BCD 运算（一次乘法 ≈ 数万条指令，RNDI 十余次运算）比 float 库慢得多，
+        # 等足够长的模拟时间再读显示
         self.m.press(k, hold_ms=120, gap_ms=60)
-        self.m.run_until_ms(self.m.cpu.sim_ms + 150)
+        self.m.run_until_ms(self.m.cpu.sim_ms + 600)
 
     def test_random_seed42_sequence(self):
         # 42 Fn Fn 3（SEED）→ Fn Fn 1（RND）×5：与主机测试/参考实现同序列
         for k in (8, 13, 0, 0, 14):
             self._press(k)
         self.assertEqual(self.m.display_text(), " 0.000 00")  # SEED 消耗 X，X ← 旧 Y
-        for expect in (" 28.02-03", " 423.9-03", " 225.9-03",
-                       " 41.79-03", " 694.6-03"):
+        # 新生成器（设计 06 §7.9）：序列由 tools/host-tests/rnd_model.py 给出（9 位）
+        for expect in (" 373.7-03", " 990.2-03", " 436.8-03",
+                       " 677.0-03", " 544.3-03"):
             self._press(0); self._press(0); self._press(12)
             self.assertEqual(self.m.display_text(), expect)
 
     def test_random_int_range(self):
-        # SEED 42 后 1 ENTER 6 Fn Fn 2（RNDI 线程码）：首个结果 1，∈[1,6] 整数
+        # SEED 42 后 1 ENTER 3（key 14 = '3'）Fn Fn 2（RNDI 线程码）：
+        # 闭区间 [1,3]：u = 0.3737 → INT(1 + 3·u) = INT(2.121) = 2
         for k in (8, 13, 0, 0, 14):
             self._press(k)
         for k in (12, 18, 14, 0, 0, 13):
             self._press(k)
-        self.assertEqual(self.m.display_text(), " 1.000 00")
+        self.assertEqual(self.m.display_text(), " 2.000 00")
 
 
 class TestGuiLabels(unittest.TestCase):

@@ -413,6 +413,11 @@ class CPU:
         self._set_flag(CY, bool(carry_out))
         self._set_parity()
 
+    def _h_rl(self, op):
+        # RL A：不带进位循环左移，不影响 CY（此前误实现为 RLC A）
+        self.a = ((self.a << 1) | (self.a >> 7)) & 0xFF
+        self._set_parity()
+
     def _h28(self, op):
         r = self.a * self.b
         self.a = r & 0xFF
@@ -814,7 +819,7 @@ class CPU:
             0x20: self._h34,
             0x21: self._h92,
             0x22: self._h17,
-            0x23: self._h27,   # RL A（rotate left through carry）
+            0x23: self._h_rl,   # RL A
             0x24: self._h85,
             0x25: self._h85,
             0x26: self._h85,

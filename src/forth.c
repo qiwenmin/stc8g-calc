@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Copyright (C) 2025-2026 BG1REN <bg1ren@qsl.net> */
+ * Copyright (C) 2025-2026 BG1REN <bg1ren@qsl.net>
+ *
+ * 最小 Forth + threaded code 计算器字典（设计 05），数值为 BCD（设计 06）。
+ * 栈、存储器、输入结果均为 9 位有效数字的 bcd_t；全部数学运算在 calc_math。 */
 
 #include "compat.h"
 
@@ -14,13 +17,17 @@
 /* ================================================================
  * 状态：计算器四栈 X Y Z T（fstack[0..3]）、输入缓冲、解释器状态。
  * ================================================================ */
-__xdata static float fstack[4];
-__xdata static float memory;         /* 单个易失存储器 M：上电清零 */
-static float stack_bak[4];       /* RNDI 执行前快照（内部 RAM，出错恢复用，见 forth_press） */
+__xdata static bcd_t fstack[4];
+__xdata static bcd_t memory;         /* 单个易失存储器 M：上电清零 */
+__xdata static bcd_t stack_bak[4];   /* RNDI 执行前快照，出错恢复用（见 forth_press）；按字节复制 */
 static bool err_flag;
-static float saved_x;                /* UNARY 序列 → CHECK 之间保存的旧 X */
+__xdata static bcd_t saved_x;        /* UNARY 序列 → CHECK 之间保存的旧 X */
+__xdata static bcd_t tmp;            /* 原语共用的临时值（无重入） */
 
-__xdata static char mant[17];        /* 7 位有效数字 + 前导 0（小数点以 0x80 标志打在前一位上） */
+/* 输入缓冲：最多 9 位有效数字（与精度一致，超出忽略），小数点以 0x80 标志打在前一位上；
+   小数点后的前导 0 全部保留（不计有效数字），总长受 MANT_MAX 限制。 */
+#define MANT_MAX 31                 /* '0' + '.' + 20 个前导 0 + 9 位有效数字 */
+__xdata static char mant[MANT_MAX + 1];
 static uint8_t mant_len;
 static uint8_t dot_pos;              /* 0xFF = 无点 */
 static bool in_neg;
@@ -31,6 +38,7 @@ static bool exp_mode;
 static bool input_active;
 
 #define NO_DOT 0xFF
+#define SIG_DIGITS 9                 /* 接受 9 位，与精度一致 */
 
 static uint8_t param;                /* forth_press 从键表取出的参数（数字/函数索引/运算码） */
 
@@ -39,8 +47,10 @@ void wait_ms(unsigned int ms) {
     while (io_millis() - start < ms) { }
 }
 
+static void bcp(__xdata bcd_t *d, const __xdata bcd_t *s) { bcd_copy(d, s); }
+
 /* ================================================================
- * 输入解析（行为与原 main.c 相同）
+ * 输入解析（行为与原版相同，结果为 BCD）
  * ================================================================ */
 static void p_clear_input(void) {
     mant_len = 0; mant[0] = 0;
@@ -59,53 +69,65 @@ static uint8_t mant_digit_count(void) {
     return n;
 }
 
-static int parse_exponent(void) {
-    uint8_t i; int n = 0;
-    /* expo[] 只会写入数字键 '0'..'9'，正向累乘即可，无需 pow10 辅助函数 */
-    /* 10n = 8n + 2n；移位加法省去整型乘法运行库 __mulint。 */
-    for (i = 0; i < expo_len; i++) n = (n << 3) + (n << 1) + (expo[i] - '0');
+static uint8_t parse_exponent(void) {        /* 至多两位，≤ 99 */
+    uint8_t i, n = 0;
+    for (i = 0; i < expo_len; i++) n = (uint8_t)(((n << 3) + (n << 1)) + (uint8_t)(expo[i] - '0'));
     return n;
 }
 
-static float parse_input(void) {
-    float v = 0.0f;
-    int frac = 0;
-    bool after_dot = false;
-    char *p = mant;
-    while (*p) {
-        uint8_t ch = (uint8_t)*p;
-        if (ch & 0x80) *p &= 0x7f;
-        /* mant[] 恒为数字 + 0x80 标志位，无需范围检查；标志在
-           数字累加后才生效（标志位打在小数点前的最后一位上） */
-        v = v * 10.0f + (*p - '0');
-        if (after_dot) frac++;
-        if (ch & 0x80) after_dot = true;
-        p++;
+/* 输入串 → bcd_t。数字直接填入尾数，小数点位置与 EE 指数合成十进制指数，
+   无任何 ×10/÷10 换算：EE 99 不再有舍入误差。指数 > 99 报 M_OVERFLOW
+   （目标不变），< −99 归零（但 5×10^-100 及以上进位成 1×10^-99）。 */
+static math_err parse_input(__xdata bcd_t *out) {
+    __xdata static uint8_t pd[PDIG];        /* 有效数字（XRAM，省内部栈） */
+    __xdata uint8_t *d = pd;
+    const __xdata char *p = mant, *pe = mant + mant_len;
+    int16_t e = 0;
+    uint8_t n = 0, seen = 0, after = 0, c;
+
+    for (c = 0; c < PDIG; c++) pd[c] = 0;
+    for (; p != pe; p++) {
+        c = (uint8_t)*p;
+        if ((c & 0x7F) == '0' && !seen) {  /* 前导 0：只有小数点后的才降指数 */
+            if (after) e--;
+        } else {
+            seen = 1;
+            if (after) e--;
+            if (n < PDIG) *d++ = (uint8_t)((c & 0x7F) - '0');
+            n++;
+        }
+        if (c & 0x80) after = 1;           /* 小数点标志打在前一位上 */
     }
-    if (dot_pos != NO_DOT) mant[dot_pos] |= 0x80;
-    if (frac) v = math_scale10(v, -frac);
-    if (in_neg) v = -v;
-    if (exp_mode) {
-        int n = parse_exponent();
-        if (exp_neg) n = -n;
-        v = math_scale10(v, n);
+    if (exp_mode) e = (int16_t)(e + (exp_neg ? -(int16_t)parse_exponent() : (int16_t)parse_exponent()));
+    if (n == 0) { bcd_zero(out); return M_OK; }
+    e = (int16_t)(e + n - 1);              /* 首位数字的十进制指数 E */
+    if (e > BCD_BIAS) return M_OVERFLOW;
+    bcd_zero(out);
+    if (e < -BCD_BIAS) {
+        if (e == -BCD_BIAS - 1 && pd[0] >= 5) { out->e = 0; out->m[0] = 0x10; }   /* 5×10^-100 以上 → 1×10^-99 */
+        return M_OK;
     }
-    return v;
+    out->e = (uint8_t)(e + BCD_BIAS);
+    out->s = in_neg;
+    for (d = pd; d != pd + 2 * (PM - 1); d += 2) out->m[(d - pd) >> 1] = (uint8_t)((d[0] << 4) | d[1]);
+    out->m[PM - 1] = (uint8_t)(pd[2 * (PM - 1)] << 4);   /* 第 9 位，低 nibble 恒 0 */
+    return M_OK;
 }
 
-static void push_value(float v) { fstack[3] = fstack[2]; fstack[2] = fstack[1]; fstack[1] = fstack[0]; fstack[0] = v; }
+static void push_value(const __xdata bcd_t *v) {
+    bcp(&fstack[3], &fstack[2]); bcp(&fstack[2], &fstack[1]); bcp(&fstack[1], &fstack[0]);
+    bcp(&fstack[0], v);
+}
 
 /* Y ← Z，Z ← T（二元运算与 DROP/ROLL 的栈下沉共用） */
-static void shift_down(void) { fstack[1] = fstack[2]; fstack[2] = fstack[3]; }
+static void shift_down(void) { bcp(&fstack[1], &fstack[2]); bcp(&fstack[2], &fstack[3]); }
 
 static void set_error(uint8_t code);
 
 static void p_commit(void) {
-    float v;
     if (!input_active) return;
-    v = parse_input();
-    if (!math_finite(v)) { set_error(2); return; }
-    push_value(v);
+    if (parse_input(&tmp) != M_OK) { set_error(2); return; }
+    push_value(&tmp);
     p_clear_input();
 }
 
@@ -118,49 +140,56 @@ static void set_error(uint8_t code) {
     io_beep();
 }
 
+/* 输入回显：首位符号 + 输入串（小数点不占位）+ 指数；超过 8 位时右对齐滚动
+   （保留末 7 个字符，指数始终可见）。直接定位显示，不经缓冲区。 */
 static void display_input(void) {
-    __xdata static char buf[24];
-    uint8_t p = 0, i, len, start; char sign;
-    if (in_neg) buf[p++] = '-'; else buf[p++] = ' ';
-    if (mant_len == 0) buf[p++] = '0';
-    else for (i = 0; i < mant_len; i++) buf[p++] = mant[i];
-    if (exp_mode) {
-        buf[p++] = 'E';
-        if (exp_neg) buf[p++] = '-';
-        for (i = 0; i < expo_len; i++) buf[p++] = expo[i];
-    }
-    len = p; sign = buf[0];
-    start = (len > 8) ? (uint8_t)(len - 7) : 1;
+    static uint8_t di_pos;                 /* 跨 io_* 调用，静态省寄存器保护 */
+    uint8_t len, ex, start, i, c;
+    ex = exp_mode ? (uint8_t)(expo_len + 1 + (exp_neg ? 1 : 0)) : 0;   /* 指数段长度 */
+    len = (uint8_t)(mant_len + ex);
+    if (mant_len == 0) len = 1;
+    start = (len > 8) ? (uint8_t)(len - 7) : 0;
     io_display_clear();
-    io_display_put_char(0, (uint8_t)sign);
-    for (i = start; i < len; i++) io_display_put_char((uint8_t)(1 + i - start), (uint8_t)buf[i]);
+    io_display_put_char(0, in_neg ? '-' : ' ');
+    di_pos = 1;
+    for (i = start; i < len; i++) {
+        if (mant_len == 0) c = '0';
+        else if (i < mant_len) c = (uint8_t)mant[i];   /* 高位 0x80 是小数点标志，io_display_put_char 直接识别 */
+        else if (i == mant_len) c = 'E';
+        else if (exp_neg) c = (i == (uint8_t)(mant_len + 1)) ? '-' : (uint8_t)expo[i - mant_len - 2];
+        else c = (uint8_t)expo[i - mant_len - 1];
+        io_display_put_char(di_pos++, c);
+    }
     io_display_update();
 }
 
 void forth_refresh(void) {
     if (err_flag) return;
     if (input_active) display_input();
-    else fmt_value_ndig(fstack[0], 4);
+    else fmt_value_ndig(&fstack[0], 4);
 }
 
+/* Fn 长按全精度预览：7 位有效数字，隐藏指数 */
 void forth_preview_full(void) {
-    if (input_active) fmt_value_ndig(parse_input(), 7);
-    else if (!err_flag) fmt_value_ndig(fstack[0], 7);
+    if (input_active) {
+        if (parse_input(&tmp) != M_OK) { fmt_str("E-0F"); return; }
+        fmt_value_ndig(&tmp, 7);
+    } else if (!err_flag) fmt_value_ndig(&fstack[0], 7);
 }
 
 void forth_clear_err(void) { err_flag = false; }
 #if defined(__GNUC__)   /* 仅主机测试用：固件不调用，隔离以省 Flash */
 bool forth_err_flag(void) { return err_flag; }
 bool forth_input_active(void) { return input_active; }
-float forth_stack(uint8_t i) { return fstack[i & 3]; }
-float forth_memory(void) { return memory; }
+bcd_t forth_stack(uint8_t i) { return fstack[i & 3]; }
+bcd_t forth_memory(void) { return memory; }
 #endif
 
 void forth_init(void) {
     uint8_t i;
-    for (i = 0; i < 4; i++) fstack[i] = 0.0f;
-    memory = 0.0f;
-    err_flag = false; saved_x = 0.0f;
+    for (i = 0; i < 4; i++) bcd_zero(&fstack[i]);
+    bcd_zero(&memory);
+    err_flag = false; bcd_zero(&saved_x);
     p_clear_input();
     /* 上电默认种子：计时器取值混合（非真随机熵源）；恒非 0，见设计 04 §1 */
     math_random_seed((uint32_t)(unsigned int)io_millis() + 0x9E3779B9u);
@@ -174,7 +203,8 @@ static void handle_digit(uint8_t ch) {
         if (expo_len < 2) { expo[expo_len++] = (char)ch; expo[expo_len] = 0; }
         return;
     }
-    if (mant_digit_count() >= 7) return;
+    if (mant_digit_count() >= SIG_DIGITS) return;    /* 第 10 位起忽略 */
+    if (mant_len >= MANT_MAX) { io_beep(); return; } /* 前导 0 过多：用 EE 输入 */
     if (dot_pos == NO_DOT && mant_len == 1 && mant[0] == '0') {
         if (ch == '0') return;
         mant[0] = (char)ch; mant[1] = 0; input_active = true; return;
@@ -196,8 +226,7 @@ static void handle_chs(void) {
     if (input_active) {
         if (exp_mode) exp_neg = !exp_neg; else in_neg = !in_neg;
     } else {
-        fstack[0] = -fstack[0];
-        if (fstack[0] == 0.0f) fstack[0] = 0.0f;
+        if (!bcd_is_zero(&fstack[0])) fstack[0].s ^= 1;   /* 零保持规范形式 */
     }
 }
 
@@ -221,16 +250,10 @@ static void handle_del(void) {
     }
 }
 
-static float trunc_16(float x) {
-    if (x >= 32768.0f || x <= -32768.0f) return x;
-    return (float)(int)x;
-}
-
 /* ================================================================
  * 原语（primitive）：解释器直接调用的最小功能单元。
  * 一元函数原语统一形状：清错误码 → fstack[0] = f(x)。
  * ================================================================ */
-
 
 static void p_digit(void) { handle_digit((uint8_t)('0' + param)); }
 static void p_dot(void) { handle_dot(); }
@@ -240,7 +263,7 @@ static void p_del(void) { handle_del(); }
 
 static void p_enter(void) {
     if (input_active) p_commit();
-    else push_value(fstack[0]);
+    else push_value(&fstack[0]);
 }
 
 static void p_binop_core(uint8_t op);
@@ -251,118 +274,123 @@ static void p_add(void) { p_binop_core(0); }
 static void p_sub(void) { p_binop_core(1); }
 static void p_mul(void) { p_binop_core(2); }
 
+static __code const void (*const binop_tab[4])(__xdata bcd_t *, __xdata bcd_t *) = {
+    bcd_add, bcd_sub, bcd_mul, bcd_div
+};
+
 static void p_binop_core(uint8_t op) { /* 0 +  1 −  2 ×  3 ÷ */
-    float r;
-    if (op == 3 && ((input_active && parse_input() == 0.0f) || (!input_active && fstack[0] == 0.0f))) {
-        set_error(0); return;
+    math_err e;
+    if (op == 3) {                        /* 除零：先判，栈不变 */
+        if (input_active) {
+            if (parse_input(&tmp) != M_OK) { set_error(2); return; }
+            if (bcd_is_zero(&tmp)) { set_error(0); return; }
+        } else if (bcd_is_zero(&fstack[0])) { set_error(0); return; }
     }
     if (input_active) p_commit();
     if (err_flag) return;
-    r = (op == 0) ? fstack[1] + fstack[0] :
-        (op == 1) ? fstack[1] - fstack[0] :
-        (op == 2) ? fstack[1] * fstack[0] : fstack[1] / fstack[0];
-    if (!math_finite(r)) { set_error(2); return; }
-    fstack[0] = r; shift_down();
+    binop_tab[op](&fstack[1], &fstack[0]);
+    e = math_err_last();
+    if (e != M_OK) { set_error((uint8_t)(e - 1)); return; }   /* M_DIV0→0 M_DOMAIN→1 M_OVERFLOW→2 */
+    bcp(&fstack[0], &fstack[1]);
+    shift_down();
 }
 
-
-static void p_save(void) { saved_x = fstack[0]; }
+static void p_save(void) { bcp(&saved_x, &fstack[0]); }
 
 /* 把 saved_x 压入栈（p_save 的配对原语，供 w_rndi 暂存 lo 用） */
-static void p_recall(void) { push_value(saved_x); }
+static void p_recall(void) { push_value(&saved_x); }
 
-static float fn_inv(float x) { return 1.0f / x; }
-static float fn_sq(float x) { return x * x; }
-
-typedef float (*unary_fn)(float);
-/* 基本核表：一元函数原语只算这些。sin/acos/log10/10^x 由词条组合
-   （sin = cos(x−π/2)；acos = π/2 − asin(x)；log10 = ln(x)/ln10；10^x = exp(x·ln10)）。 */
+typedef void (*unary_fn)(__xdata bcd_t *);
+/* 基本核表：一元函数原语只算这些（下标即键位编码的 param，0..9；param 10 会与
+ * 无参数词条的 0xA0 段冲突，故 SIN/log10/10^x 另有专用原语）。 */
 static __code const unary_fn unary_table[10] = {
-    math_sqrt, math_cos, math_tan, math_asin, math_atan,
-    math_ln, math_exp, fn_inv, fn_sq, math_factorial
+    bcd_sqrt, bcd_cos, bcd_tan, bcd_asin, bcd_atan,
+    bcd_ln, bcd_exp, bcd_inv, bcd_sq, bcd_factorial
 };
 
 static void p_unary(void) {
     math_clear_err();
-    fstack[0] = unary_table[param](fstack[0]);
+    unary_table[param](&fstack[0]);
 }
 
-/* X − 当前角度单位的直角（90° / π/2 / 100 gon）：
-   sin(x) = cos(x − π/2) 与 acos(x) = π/2 − asin(x) 共用。 */
-static void p_sub_halfpi(void) { fstack[0] -= math_halfpi(); }
+static void p_sin(void) {                  /* SIN：BCD 版有独立 sin 核，词条与 w_unary 同形 */
+    math_clear_err();
+    bcd_sin(&fstack[0]);
+}
 
-/* π/2 − X（acos(x) = π/2 − asin(x)） */
-static void p_halfpi_sub(void) { fstack[0] = math_halfpi() - fstack[0]; }
+/* π/2 − X（acos(x) = π/2 − asin(x)），配合 w_acos 在 p_unary(asin) 之后执行 */
+static void p_halfpi_sub(void) {
+    bcd_halfpi(&tmp);
+    bcd_sub(&tmp, &fstack[0]);
+    bcp(&fstack[0], &tmp);
+}
 
-static void p_mul_ln10(void) { fstack[0] *= 2.3025851f; }
-static void p_div_ln10(void) { fstack[0] /= 2.3025851f; }
+/* log10 / 10^x：专用核（13 位中间精度），词条与 w_unary 同形、param 不用 */
+static void p_log10(void) { math_clear_err(); bcd_log10(&fstack[0]); }
+static void p_exp10(void) { math_clear_err(); bcd_exp10(&fstack[0]); }
 
-static void p_check(void) {            /* 出错/非有限：恢复旧 X 并报错误码 */
+static void p_check(void) {            /* 出错：恢复旧 X 并报错误码 */
     math_err e = math_err_last();
-    if (e == M_OK) {
-        if (!math_finite(fstack[0])) { fstack[0] = saved_x; set_error(2); }
-    } else {
-        fstack[0] = saved_x;
+    if (e != M_OK) {
+        bcp(&fstack[0], &saved_x);
         set_error((uint8_t)(e - 1));   /* M_DIV0→0 M_DOMAIN→1 M_OVERFLOW→2 */
     }
 }
 
-/* 二元函数（x^y / root）：域检查在入栈之前，出错时 X 恢复为 ox */
+/* 二元函数（x^y / root）：域检查在入栈之前（出错时栈不变），计算结果替换 X、Y 丢弃 */
 static void pow_root_core(bool is_root);
 static void p_pow_root(void) { pow_root_core(param != 0); }
 
 static void pow_root_core(bool is_root) {
-    float ox, oy;
-    bool neg = false;
+    const __xdata bcd_t *ox, *oy;
     if (input_active) {
-        ox = parse_input();
-        if (!math_finite(ox)) { set_error(2); return; }
-        oy = fstack[0];
+        if (parse_input(&tmp) != M_OK) { set_error(2); return; }
+        ox = &tmp; oy = &fstack[0];
+    } else {
+        ox = &fstack[0]; oy = &fstack[1];
     }
-    else { ox = fstack[0]; oy = fstack[1]; }
     if (is_root) {
-        if (ox == 0.0f) { set_error(0); return; }
-        if (oy < 0.0f) {
-            if (math_is_int(ox) && (math_trunc(ox) & 1)) neg = true;
-            else { set_error(1); return; }
-            oy = -oy;
-        }
-        ox = 1.0f / ox;
-    } else if (oy < 0.0f && !math_is_int(ox)) {
-        set_error(1); return;
+        if (bcd_is_zero(ox)) { set_error(0); return; }                                   /* 根指数 0 → E-D0 */
+        if (bcd_is_neg(oy) && !bcd_is_odd_int(ox)) { set_error(1); return; }             /* 负数非奇次根 */
+    } else if (bcd_is_neg(oy) && !bcd_is_int(ox)) {
+        set_error(1); return;                                                            /* 负底非整数次幂 */
     }
-    if (input_active) p_commit();
+    if (input_active) p_commit();            /* 此后 X = ox，Y = oy */
     if (err_flag) return;
-    saved_x = ox;                        /* 出错时 p_check 恢复 X 为 ox */
-    fstack[0] = math_pow(oy, ox);
+    bcp(&saved_x, &fstack[0]);                /* 出错时 p_check 恢复 X */
+    if (is_root) bcd_root(&fstack[1], &fstack[0]);
+    else bcd_pow(&fstack[1], &fstack[0]);
+    bcp(&fstack[0], &fstack[1]);
     p_check();
     if (err_flag) return;
-    if (neg) fstack[0] = -fstack[0];
     shift_down();
 }
 
-
-static void p_int(void)  { p_commit(); if (!err_flag) fstack[0] = trunc_16(fstack[0]); }
-static void p_frac(void) { p_commit(); if (!err_flag) fstack[0] = fstack[0] - trunc_16(fstack[0]); }
-static void p_abs(void)  { p_commit(); if (!err_flag) fstack[0] = math_absf(fstack[0]); }
+static void p_int(void)  { p_commit(); if (!err_flag) bcd_int(&fstack[0]); }
+static void p_frac(void) { p_commit(); if (!err_flag) bcd_frac(&fstack[0]); }
+static void p_abs(void)  { p_commit(); if (!err_flag) bcd_abs(&fstack[0]); }
 
 static void p_swap(void) {
-    float t; p_commit();
+    p_commit();
     if (err_flag) return;
-    t = fstack[0]; fstack[0] = fstack[1]; fstack[1] = t;
+    bcp(&tmp, &fstack[0]); bcp(&fstack[0], &fstack[1]); bcp(&fstack[1], &tmp);
 }
 static void p_drop(void) {
     p_commit();
     if (err_flag) return;
-    fstack[0] = fstack[1]; shift_down();   /* T 保留原值（HP 约定，与二元运算一致） */
+    bcp(&fstack[0], &fstack[1]); shift_down();   /* T 保留原值（HP 约定，与二元运算一致） */
 }
 static void p_roll(void) {
-    float t; p_commit();
+    p_commit();
     if (err_flag) return;
-    t = fstack[0]; fstack[0] = fstack[1]; shift_down(); fstack[3] = t;
+    bcp(&tmp, &fstack[0]); bcp(&fstack[0], &fstack[1]); shift_down(); bcp(&fstack[3], &tmp);
 }
-static void p_clx(void)  { p_clear_input(); fstack[0] = 0.0f; }
-static void p_clst(void) { p_clear_input(); fstack[0] = fstack[1] = fstack[2] = fstack[3] = 0.0f; }
+static void p_clx(void)  { p_clear_input(); bcd_zero(&fstack[0]); }
+static void p_clst(void) {
+    uint8_t i;
+    p_clear_input();
+    for (i = 0; i < 4; i++) bcd_zero(&fstack[i]);
+}
 
 static void p_drg(void) {
     static __code const char names[3][5] = { "DEG", "RAD", "GRAD" };
@@ -375,34 +403,33 @@ static void p_drg(void) {
 
 /* RND：把 [0, 1) 的均匀随机数压入栈（X ← u，Y ← 旧 X，Z ← 旧 Y，T ← 旧 Z），
    与 Enter 的压入语义一致；输入中先 COMMIT 再压入。 */
-static void p_rnd(void) { p_commit(); if (!err_flag) push_value(math_random()); }
-
-/* SEED：以 X 的浮点位模式（剥离符号位）设生成器种子后消耗 X
-   （X ← Y、Y ← Z、Z ← T，T 不变），如把 X 当作参数传入。
-   不校验 X：栈中值恒为有限数（运算经 p_check/p_binop_core 检查），
-   即便 X 为 Inf/NaN，其位模式也是合法的非零状态；唯一非法的状态 0
-   已由 math_random_seed 兜底。非整数、负数、0 均可作种子。 */
-static void p_seed(void) {
-    union { float f; uint32_t u; } v;
+static void p_rnd(void) {
     p_commit();
     if (err_flag) return;
-    v.f = fstack[0];
-    math_random_seed(v.u & 0x7FFFFFFFu);
-    fstack[0] = fstack[1]; shift_down();
+    math_random(&tmp);
+    push_value(&tmp);
+}
+
+/* SEED：以 X 的 BCD 字节（尾数、指数、符号）做滚动哈希设生成器种子后消耗 X
+   （X ← Y、Y ← Z、Z ← T，T 不变），如把 X 当作参数传入。正负同值序列不同（设计 06 Q10）。 */
+static void p_seed(void) {
+    p_commit();
+    if (err_flag) return;
+    math_random_seed_bcd(&fstack[0]);
+    bcp(&fstack[0], &fstack[1]); shift_down();
 }
 
 static void p_beep(void) { io_beep(); }
 
 /* 单存储器 M：STO 先提交输入；MR 替换 X，不移动栈并丢弃当前输入 */
-static void p_store(void)  { p_commit(); if (!err_flag) memory = fstack[0]; }
-static void p_recall_mem(void) { p_clear_input(); fstack[0] = memory; }
-static void p_clear_mem(void) { memory = 0.0f; }
+static void p_store(void)  { p_commit(); if (!err_flag) bcp(&memory, &fstack[0]); }
+static void p_recall_mem(void) { p_clear_input(); bcp(&fstack[0], &memory); }
+static void p_clear_mem(void) { bcd_zero(&memory); }
 
 /* RNDI 组合词条用的辅助原语：推 1（字面数） */
-static void p_one(void)  { push_value(1.0f); }
+static void p_one(void)  { bcd_one(&tmp); push_value(&tmp); }
 
-static __code const float const_table[2] = { 3.14159265f, 2.71828183f };
-static void p_lit(void) { push_value(const_table[param]); }
+static void p_lit(void) { bcd_const(&tmp, param); push_value(&tmp); }
 
 typedef void (*prim_fn)(void);
 typedef __code const prim_fn *cfa_array;   /* 指向 code 空间 CFA 数组首元素 */
@@ -414,11 +441,13 @@ typedef __code const prim_fn *cfa_array;   /* 指向 code 空间 CFA 数组首�
  * ================================================================ */
 /* colon 词条：参数由 forth_press 经 param 寄存器传入，原语按 param 分派。 */
 static __code const void (*const w_unary[])(void) = { p_commit, p_save, p_unary, p_check, NULL };
-/* 组合词条：param 仍为 p_unary 的核索引（sin→cos、acos→asin、log→ln、10^x→exp） */
-static __code const void (*const w_sin[])(void)   = { p_commit, p_save, p_sub_halfpi, p_unary, p_check, NULL };
+/* SIN：BCD 版有独立的 sin 核（设计 06 §7.4），不再用 cos(x − π/2) 组合；
+ * 保留本槽位以维持 colon_words 下标与键位编码不变。 */
+static __code const void (*const w_sin[])(void)   = { p_commit, p_save, p_sin, p_check, NULL };
+/* 组合词条：acos = π/2 − asin（param 仍为 p_unary 的核索引）；log10/10^x 用专用核 */
 static __code const void (*const w_acos[])(void)  = { p_commit, p_save, p_unary, p_halfpi_sub, p_check, NULL };
-static __code const void (*const w_log[])(void)   = { p_commit, p_save, p_unary, p_div_ln10, p_check, NULL };
-static __code const void (*const w_pow10[])(void) = { p_commit, p_save, p_mul_ln10, p_unary, p_check, NULL };
+static __code const void (*const w_log[])(void)   = { p_commit, p_save, p_log10, p_check, NULL };
+static __code const void (*const w_pow10[])(void) = { p_commit, p_save, p_exp10, p_check, NULL };
 static __code const void (*const w_binop[])(void) = { p_binop, NULL };
 static __code const void (*const w_digit[])(void) = { p_digit, NULL };
 static __code const void (*const w_lit[])(void)   = { p_commit, p_lit, NULL };
@@ -486,9 +515,9 @@ static __code const uint8_t key_bytes[3][20] = {
         KB(6, 1), KB(6, 2), KB(6, 3), KB(5, 1),
         KB(6, 0), KBW(9), KBW(14), KB(5, 0)
     },
-    { /* Fn 页 1 */
+    { /* Fn 页 1：π e C / SIN COS TAN DRG / ASIN ACOS ATAN 1/X / x² EXP 10^x x^y / SQRT LN LOG root */
         KB_NONE, KB(7, 0), KB(7, 1), KBW(13),
-        KB(1, 1), KB(0, 1), KB(0, 2), KBW(23),
+        KB(1, 0), KB(0, 1), KB(0, 2), KBW(23),
         KB(0, 3), KB(2, 3), KB(0, 4), KB(0, 7),
         KB(0, 8), KB(0, 6), KB(4, 6), KB(8, 0),
         KB(0, 0), KB(0, 5), KB(3, 5), KB(8, 1)
@@ -516,7 +545,7 @@ static void forth_run(cfa_array entry) {
 }
 
 void forth_press(uint8_t page, uint8_t key_id) {
-    uint8_t e;
+    uint8_t e, i;
     cfa_array entry;
     if (page > 2 || key_id >= 20) return;
     err_flag = false;                       /* 错误后任意键恢复 */
@@ -527,13 +556,11 @@ void forth_press(uint8_t page, uint8_t key_id) {
     /* RNDI 是唯一中间环节可能出错的组合词条：执行前快照栈，出错恢复，
        与单原语词条“出错栈不变”一致（forth_run 出错即停） */
     if (entry == w_rndi) {
-        uint8_t i;
-        for (i = 0; i < 4; i++) stack_bak[i] = fstack[i];
+        for (i = 0; i < sizeof(fstack); i++) ((__xdata uint8_t *)stack_bak)[i] = ((__xdata uint8_t *)fstack)[i];
     }
     forth_run(entry);
     if (entry == w_rndi && err_flag) {
-        uint8_t i;
-        for (i = 0; i < 4; i++) fstack[i] = stack_bak[i];
+        for (i = 0; i < sizeof(fstack); i++) ((__xdata uint8_t *)fstack)[i] = ((__xdata uint8_t *)stack_bak)[i];
     }
     forth_refresh();
 }
